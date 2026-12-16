@@ -4,7 +4,7 @@
 > 每次改动 Seed 核心（`tools/pctx`、`templates/`、`specs/`、`adapters/`、`seed.json`、`README.md`、本文件、Hub 级 skills）或插件后，必须回到这里更新「当前状态」「设计决定」「版本记录」「优化待办」。
 > 不要删除历史记录；版本是追加式的。若改了插件依赖的结构或命令，还要同步 `seed.json` 的 `contractVersion` 与插件支持范围。
 
-最后更新：2026-12-16 · 当前 Seed `0.6.1` · `contractVersion 2` · 插件 `0.5.1`。
+最后更新：2026-12-16 · 当前 Seed `0.6.1` · `contractVersion 2` · 插件 `0.5.2`。
 
 ---
 
@@ -138,6 +138,7 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 | 2026-12-16 | 0.6.0（同版修订） | 0.5.0（同版修订） | 会话知识沉淀策略：默认每轮末尾在 `conversation.chat.turnTail` 提示（本次不沉淀/本次沉淀/本会话持续沉淀/本会话始终不沉淀），默认不选则不沉淀且不入队；策略/结果持久化于 `agenthub-sessions.json`，未决轮次只暂存 Host 内存；选定后状态条下拉可随时取反（更改仅下一轮起生效），只显示最新已处理轮次；Host 路由 `turn-kb-state`/`turn-kb-action`；`off/never` 只阻止未来入队，不删已有队列/候选；`agent/turn-stopping` 由 `ask/auto/off` 策略驱动 |
 | 2026-12-16 | 0.6.0（首版 GitHub Release） | 0.5.0（首版 GitHub Release） | Git 发布/版本受控基础设施：Seed 仓库与插件仓库初始化 `main` + 不可移动 tag（`seed-v0.6.0` / `dsh-v0.5.0`），各加 GitHub Actions Release 工作流；新增 `tools/release/package_seed.py`、`scripts/package_plugin_release.py` 生成 zip/manifest/SHA256；插件新增 GitHub Releases 版本目录：`seed-releases`、`plugin-releases`、`seed-install-release`（校验 sha256/contract、解压到新目录、默认复制当前 Hub projects、写 release 绑定元数据）；Settings 提供 Seed 版本选择/安装与插件版本/下载链接 |
 | 2026-12-16 | 0.6.1 | 0.5.1 | GitHub Release 补丁：插件 0.5.0 实测匿名 API 配额耗尽时 release 读取失败 → 0.5.1 用 `GITHUB_TOKEN`/`GH_TOKEN` 或现有 Git credential helper（非交互）获取 GitHub token，Release 资产改用已鉴权 asset API，release 列表缓存 5 分钟；Seed 0.6.1 仅同步版本文档，发布 `seed-v0.6.1`；实测官方 Release 列表、插件版本列表、SHA256 下载安装与绑定 |
+| 2026-12-16 | 0.6.1（索引增强） | 0.5.2 | 稳定版本发现（去 API 硬依赖）：两仓库根新增 `release-index.json` 静态版本目录（含 contract/features/supportedContracts/sha256/downloadUrl/sourceArchiveUrl），发布 workflow 后自动 `update_release_index.py` 合并并 push main；插件 Host 优先 `raw.githubusercontent.com` / jsDelivr 读取索引（本地 `agenthub-release-cache.json` 离线缓存），GitHub API 仅作最后回退；Seed 安装优先 Release 资产（SHA256 校验），失败回退 `codeload.github.com` tag 源码归档并校验 seedVersion/contract；补充 Git credential token fallback 与 5 分钟 API 缓存 |
 
 > 之后每次对外发布 Seed 必须更新 `seed.json` 的 `seedVersion` 并在 Release/Tag 说明中列出变更，同时在本表追加一行。
 
@@ -182,6 +183,7 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 - Seed 本地产物：`py -3 tools/release/package_seed.py --check-tag seed-v<version> --out dist`；插件：`py -3 scripts/package_plugin_release.py --check-tag dsh-v<version> --out dist`。
 - Release 资产命名：Seed `AgentHub-Seed-<version>.zip` + `seed-release.json` + `SHA256SUMS.txt`；插件 `dsh-agenthub-<version>.zip` + `plugin-release.json` + `SHA256SUMS.txt`。
 - 发布校验：tag 必须等于 manifest/package 版本；脚本从 `index.js` 校验 `PLUGIN_VERSION` 与 `MIN/MAX_SUPPORTED_CONTRACT`；CI 产出带 SHA256 的 manifest；**发布 tag 不可移动，主分支不是发布通道**。
+- 稳定版本目录：仓库根 `release-index.json` 由 `.github/workflows/release.yml` 发布后自动更新（`tools/release/update_release_index.py` / `scripts/update_release_index.py`），含每个版本的 contract/features/supportedContracts、SHA256、下载地址与 codeload tag 源码归档地址。插件优先读 `raw.githubusercontent.com/.../main/release-index.json`，缓存到 `~/.dsh/agenthub-release-cache.json`；GitHub API 只作索引与缓存都失败时的回退。安装优先 Release 资产，失败时回退 tag 源码归档，避免匿名 API 配额成为硬依赖。
 - 版本适配：以 `contractVersion` + `features` 为准；插件声明支持契约范围，Seed 发布增加 features 时旧插件应能读取并隐藏未知功能；破坏性变更升 contract 并发布新插件。插件不覆盖/修改 Seed 数据。
 - 数据边界：安装新 Seed 版本到新目录；默认保留旧目录；插件可选用 `copyProjectsFrom` 复制旧 Hub 的 `projects/` 到新版本，绝不覆盖已有非空目标。测试 release 下载/选择器后再删除临时 Hub。
 

@@ -4,7 +4,7 @@
 > 每次改动 Seed 核心（`tools/pctx`、`templates/`、`specs/`、`adapters/`、`seed.json`、`README.md`、本文件、Hub 级 skills）或插件后，必须回到这里更新「当前状态」「设计决定」「版本记录」「优化待办」。
 > 不要删除历史记录；版本是追加式的。若改了插件依赖的结构或命令，还要同步 `seed.json` 的 `contractVersion` 与插件支持范围。
 
-最后更新：2026-12-16 · 当前 Seed `0.6.2` · `contractVersion 2` · 插件 `0.5.2`。
+最后更新：2026-12-16 · 当前 Seed `0.6.2` · `contractVersion 2` · 插件 `0.5.3`。
 
 ---
 
@@ -139,6 +139,7 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 | 2026-12-16 | 0.6.0（首版 GitHub Release） | 0.5.0（首版 GitHub Release） | Git 发布/版本受控基础设施：Seed 仓库与插件仓库初始化 `main` + 不可移动 tag（`seed-v0.6.0` / `dsh-v0.5.0`），各加 GitHub Actions Release 工作流；新增 `tools/release/package_seed.py`、`scripts/package_plugin_release.py` 生成 zip/manifest/SHA256；插件新增 GitHub Releases 版本目录：`seed-releases`、`plugin-releases`、`seed-install-release`（校验 sha256/contract、解压到新目录、默认复制当前 Hub projects、写 release 绑定元数据）；Settings 提供 Seed 版本选择/安装与插件版本/下载链接 |
 | 2026-12-16 | 0.6.1 | 0.5.1 | GitHub Release 补丁：插件 0.5.0 实测匿名 API 配额耗尽时 release 读取失败 → 0.5.1 用 `GITHUB_TOKEN`/`GH_TOKEN` 或现有 Git credential helper（非交互）获取 GitHub token，Release 资产改用已鉴权 asset API，release 列表缓存 5 分钟；Seed 0.6.1 仅同步版本文档，发布 `seed-v0.6.1`；实测官方 Release 列表、插件版本列表、SHA256 下载安装与绑定 |
 | 2026-12-16 | 0.6.2 | 0.5.2 | 稳定版本发现（去 API 硬依赖）：两仓库根新增 `release-index.json` 静态版本目录（含 contract/features/supportedContracts/sha256/downloadUrl/sourceArchiveUrl），发布 workflow 后自动 `update_release_index.py` 合并并 push main；插件 Host 优先 `raw.githubusercontent.com` / jsDelivr 读取索引（本地 `agenthub-release-cache.json` 离线缓存），GitHub API 仅作最后回退；Seed 安装优先 Release 资产（SHA256 校验），失败回退 `codeload.github.com` tag 源码归档并校验 seedVersion/contract；补充 Git credential token fallback 与 5 分钟 API 缓存；本轮发布 `seed-v0.6.2` 与 `dsh-v0.5.2` 验证自动索引提交 |
+| 2026-12-16 | 0.6.2（同版修订） | 0.5.3 | Settings 操作梳理：原“Hub 位置 / 新目录 + 使用已有 Seed + 从远程源初始化”合并为独立“切换到已有 Seed”（输入、校验并绑定、生效范围放一起，明确不会复制/移动/删除文件）；移除已废弃的远程 ZIP 初始化 UI；Seed 与插件仓库都显示“官方默认 + 使用官方地址”，输入留空按官方仓库读取；安装新 Seed 文案改为“安装并切换”，迁移 projects 默认勾选并显示当前 Hub 路径、复制结果与旧 Hub 保留说明 |
 
 > 之后每次对外发布 Seed 必须更新 `seed.json` 的 `seedVersion` 并在 Release/Tag 说明中列出变更，同时在本表追加一行。
 

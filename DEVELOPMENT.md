@@ -1,0 +1,209 @@
+# AgentHub Seed · Agent 开发与维护手册
+
+> **给下一位 Agent / 开发者：先读这份文档，再改 AgentHub Seed 或 `dsh-agenthub` 插件。**
+> 每次改动 Seed 核心（`tools/pctx`、`templates/`、`specs/`、`adapters/`、`seed.json`、`README.md`、本文件、Hub 级 skills）或插件后，必须回到这里更新「当前状态」「设计决定」「版本记录」「优化待办」。
+> 不要删除历史记录；版本是追加式的。若改了插件依赖的结构或命令，还要同步 `seed.json` 的 `contractVersion` 与插件支持范围。
+
+最后更新：2026-12-16 · 当前 Seed `0.6.0` · `contractVersion 2` · 插件 `0.5.0`。
+
+---
+
+## 1. 这个 Seed 是什么
+
+AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上下文枢纽：
+
+- `projects/<id>/` 是用户项目资料、知识、场景、证据与工具（**用户数据，不属于 Seed 发布包**）；
+- `projects/<id>/knowledge/` 是原子经验（candidate / verified / stale / superseded）；
+- `tools/pctx/pctx.py` 是不调用 LLM、不联网的确定性 CLI；
+- `adapters/`、`templates/`、`specs/`、`skills/` 是通用规则、脚手架与规范；
+- DSH 插件 `dsh-agenthub` 只是**薄适配层**：读 cwd → 调 `pctx` → 注入上下文/召回/队列化候选 → 提供工具与审阅页面。
+
+**Seed = AgentHub 的通用发布包**：`hub.yaml`、`seed.json`、`tools/`、`specs/`、`adapters/`、`templates/`、`skills/`、`README.md`、`AGENTS.md`、本文件等；**不包含任何项目数据或个人信息**。
+
+安装路径：安装插件 → 初始化向导选择 GitHub / Gitee / 自定义 ZIP 源或本地已有 Seed → 拉取并校验 Seed → 写入用户绑定 → 打开项目 → “接入当前工作区”（`pctx new`）。插件**不内置 Seed**。
+
+### 通用性与隐私硬规则（2026-12-16 用户要求）
+
+- **通用 Seed 与插件代码/文档中不得出现任何个人姓名、用户名、个人绝对路径、企业/项目名称或项目专属内容。**
+- 不写真实用户主目录、个人盘符路径、具体机器路径、项目 id、项目专有工具名、内部知识条目 id 等。示例用 `<hub>`、`<project-id>`、`<plugin-dir>`、`C:\path\to\AgentHub` 等占位。
+- 一切用户端路径来自用户选择或常规默认：`--hub` / `PCTX_HOME` / 用户绑定文件；插件默认 `~/Documents/AgentHub` 由 `os.homedir()` 推导（`path.join(os.homedir(), 'Documents', 'AgentHub')`），不写死盘符/个人目录。
+- `projects/<id>/` 里可以出现具体项目事实（那是用户自己的项目包），但**不得打进 Seed 发布包**；`.gitignore` 已排除 `projects/*`。
+- 发布前执行 grep 自查（示例）：`grep -riE "users[\\/]|personal-name|project-name" specs templates skills tools adapters README.md DEVELOPMENT.md AGENTS.md plugin-dir`，并检查 Release 附件不含 `projects/`。
+
+---
+
+## 2. 当前结构速查
+
+```
+<Hub>/
+├─ hub.yaml                 Hub 配置（paths/defaults）
+├─ seed.json                发布清单：seedVersion / contractVersion / minPluginVersion / features
+├─ AGENTS.md                在 Hub 根工作的 Agent 入口（指向本文件与维护规则）
+├─ DEVELOPMENT.md           ← 本文件（Seed 自带，供 Agent 开发维护）
+├─ README.md
+├─ tools/pctx/pctx.py       确定性 CLI（核心）
+├─ specs/                   规范（00 布局、01 manifest、02 CLI、03 adapters、04 docs、05 knowledge、06 plugin）
+├─ adapters/                适配器渲染定义
+├─ templates/project/       新项目模板（pctx new）
+├─ skills/agenthub-bootstrap 项目接入 skill
+└─ projects/<id>/           用户/项目数据（Seed 升级不得覆盖、不得发布）
+   ├─ project.yaml / card.md / docs/ / knowledge/ / evidence/ / scenarios/ / tools/ / cache/
+   └─ knowledge/{entries,inbox,stats}
+```
+
+### `seed.json` 与兼容契约
+
+- `seedVersion`：Seed 内容版本（用户可见，如 `0.6.0`）；内容更新就升。
+- `contractVersion`：插件与 Seed/`pctx` 的结构/接口契约（当前 `2`）；**只有破坏性接口变化才升**。
+- `minPluginVersion`：能使用此 Seed 的最低插件版本。
+- `features`：能力键列表；运行时以 `pctx capabilities --json` 为准。
+
+`pctx capabilities --json` 是稳定握手入口，返回 `pctxVersion / seedVersion / contractVersion / features`。插件用它决定启用/隐藏哪些功能（如 `knowledge.lifecycle`、`knowledge.recall.min-score`、`knowledge.review`）。**插件不得按 Seed 的文档/目录布局猜测能力**。
+
+### 兼容原则
+
+1. 插件只依赖 `contractVersion` + `pctx capabilities` + 少数稳定入口（`hub.yaml`、`card.md`、`seed.json`）；其余通过 `pctx` 调用。
+2. Seed 比插件新且 contract 超出插件支持范围（当前插件支持 `1..2`）→ 不解析，提示升级插件，保留 Hub 不动。
+3. Seed 比插件旧但仍在支持范围 → 按 capabilities 降级；提示可升级 Seed。
+4. 没有 `seed.json` / `capabilities` 的本地旧 Seed → legacy 基础模式（只使用稳定的 list/show/card/validate/render/remember/recall）。
+5. Seed 升级只覆盖通用核心；**绝不覆盖 `projects/` 用户数据**；破坏性迁移必须先备份并需要插件/用户确认。
+6. 用户绑定存 `%DSH_HOME%/agenthub.json`（默认 `%USERPROFILE%/.dsh/agenthub.json`），优先级：环境变量 `AGENTHUB_HOME` > 绑定文件 > 插件 row 的 `hubPath` 默认值。动态切换后清除旧 curator timer、刷新状态。
+
+---
+
+## 3. 已经实现的东西（截至 2026-12-16）
+
+### 3.1 pctx 核心
+- 基础：`list / show / resolve / card / adapters / search / validate / doctor / render / new`。
+- 项目包：`project.yaml`、`card.md`、skills、docs、knowledge、scenarios、tools、evidence；`pctx new` 从 `templates/project/` 生成并渲染 `AGENTS.md` 与 IDE skill 链接。
+- 代码地图/项目专属工具是各项目自己的工具，不在通用 Seed 里写死。
+
+### 3.2 知识层（pctx）
+- `remember`：默认 candidate→inbox；默认近似查重（重复返回 `duplicate of <id>`；`--allow-duplicate` 强制）。
+- `recall`：默认只看 verified+candidate（排除 stale/superseded）；`--status`、`--min-score`、`--limit`。
+- 生命周期：`promote`（→verified，写 verified_by/verified_commit）、`reject`（inbox 删除 + `stats/rejected.jsonl` 审计）、`stale`、`merge`（source→superseded 并挪到 entries）。
+- `validate`：source 必填、candidate 30 天未处理、verified 90 天未复核、近似重复等警告。
+- 自动分配 knowledge id 时会跳过 `rejected.jsonl` 中已出现过的历史 id，避免审计歧义。
+- 背景：旧版自动沉淀曾用“用户消息正则命中即直写 candidate”，产生过元讨论噪声；现已改为**队列 + LLM curator**（只产出 candidate）。
+
+### 3.3 DSH 插件 `dsh-agenthub`
+源码：用户安装目录中的 `dsh-agenthub`（本文档不写个人路径）；包名 `@local/dsh-agenthub`。
+- 项目上下文注入（`agent/created`）、5 个工具（`agenthub_context / recall / remember / bootstrap / curate`）、`/agenthub` 命令。
+- 自动召回（`agent/pre-step`）：英文 token + 中文 bigram query → `pctx recall --status verified --min-score autoRecallMinScore`（默认 4）→ 仅注入 verified 命中；candidate 仅显式工具可见。按 message id 去重。
+- 自动沉淀（`agent/turn-stopping`）：只把非琐碎顶层轮次写 `cache/curation-queue/<timestamp>.json`（保存 session/ids/user/assistant + 当轮 provider/model）；约 8s 后用 `ctx.llm.stream`（当前或入队时 provider/model）跑 LLM curator；严格 JSON，≤2 条，仅 `candidate`，经 `pctx remember`（默认查重）；成功后删队列文件，失败保留；`/agenthub curate` 与 `agenthub_curate` 工具可立即消费。
+- Client 侧栏 AgentHub 页面 + **知识审阅**面板：候选显示 status/confidence/kind/body/source；可提升 verified / 拒绝 / 并入所选；已验证列表可标 stale。
+- **v0.5 Hub 绑定与 Seed 初始化**：绑定文件 `%DSH_HOME%/agenthub.json`（优先级 env > 文件 > row 默认；默认 `~/Documents/AgentHub`）；AgentHub 页面“Hub 位置与 Seed”（版本/契约/绑定来源/seedSources）；本地已有 Seed 直接绑定；远程 ZIP（GitHub/Gitee/自定义 URL）下载→解压→校验→初始化到空目录→绑定；不覆盖非空目录。
+- 配置：`hubPath`、`pctxPath`、`python`、`autoRecall*`、`autoCapture`、`curator*`、`client`、`seedSources` 等。
+
+### 3.4 验证基线（通用）
+- 对临时 Hub 做 `pctx` 生命周期自测（promote / duplicate / merge / stale / reject）通过。
+- 插件 mock 覆盖：审阅路由、verified-only 召回、只入队、LLM curator 写入；v0.5 额外覆盖绑定文件优先于 config、legacy、未来 contract 拒绝、本地 HTTP ZIP 初始化、非空目录拒绝。
+- 真实 DSH 页面可显示 Hub 位置/Seed 版本/契约/插件版本；重载后自动召回仍只注入 verified；真实 `agenthub_curate` 可处理队列并只生成 candidate。
+- `pctx validate/doctor <project-id>`：一般只应剩项目自己的 warning（例如未验证的 build 命令）。
+
+---
+
+## 4. 关键设计决定与经验教训（防止下个 Agent 走回头路）
+
+1. **文件优先、项目无关、IDE 无关**：Hub 是唯一核心；插件只是薄适配；任何 Agent 都能读这些文件。
+2. **知识必须有状态**：candidate 只是线索，不能作为自动化依据；只有 verified 可直接遵循。自动召回只注入 verified 且过阈值；candidate 留审阅。
+3. **不自动直写候选**：turn-stopping 只入队；LLM curator 只产出 candidate，不能写 verified；噪声宁可不写。
+4. **查重双条件**：先只看标题相似会误杀；现在要求 body 证据（body≥0.88 或 title≥0.80 且 body≥0.55 或 title≥0.95 且 body≥0.45）。
+5. **不内置 Seed**：Seed 从 GitHub/Gitee/本地源获取，插件包只带代码。Seed 必须声明版本；升级要保留用户数据并兼容旧 Seed。
+6. **插件不按文件布局硬编码**：用 `contractVersion` + `pctx capabilities --json` 协商能力；未知/过新拒绝解析并提示升级。
+7. **审阅要留痕**：reject 写 `stats/rejected.jsonl`；promote 写 verified 日期/by/git commit；merge source→superseded。
+8. **防误操作**：不静默覆盖非空/非 Hub 目录；不把 secrets 写入知识；不碰真实设备/生产系统。
+9. **热修后检查 JSON/YAML BOM**：某些 PowerShell 写法会给 JSON 加 BOM，导致插件加载报 `Unexpected token '﻿'`；JSON/YAML 优先用无 BOM UTF-8 写。
+10. **通用化**：通用文档/插件不得包含任何个人路径、用户名、项目名、项目专属条目/证据引用；示例只用占位符。项目数据放 `projects/<id>/`，不进 Seed 发布包。
+11. **延迟 curator 的 route 要随队列入队保存**：turn-stopping 后再等 8s，session 的 requestContext 可能已失效；不保存 route 会导致队列滞留。
+
+---
+
+## 5. 版本记录
+
+| 日期 | Seed | 插件 | 主要变化 |
+|---|---|---|---|
+| 2026-12-15 | 早期核心（未单独 tag） | — | pctx 基础：list/show/resolve/card/search/validate/doctor/render/new；项目包模板 + adapters |
+| 2026-12-15 | 知识层 v0.1 | — | `remember/recall`、entries/inbox、source、知识校验 |
+| 2026-12-15 | — | v0.2 | 自动召回（agent/pre-step）、启发式自动沉淀（后替换）、4 工具、上下文注入 |
+| 2026-12-15 | — | v0.3 | Client 侧栏 AgentHub 页面 / 校验 / 项目卡 / 召回 / 接入表单；`/agenthub` 命令 |
+| 2026-12-15 | 知识层 v0.2（内部版本） | v0.4 | 查重、source、复核检查、promote/reject/stale/merge、`recall --status/--min-score`；队列 + LLM curator；知识审阅 UI；`agenthub_curate`；自动召回 verified-only + 阈值 |
+| 2026-12-16 | **0.6.0** | **0.5.0** | Seed 版本契约：`seed.json`、`pctx capabilities`、`contractVersion 2`；动态 Hub 绑定（`%DSH_HOME%/agenthub.json`，env→binding→row 默认）；初始化向导（本地已有 Seed / GitHub / Gitee / 自定义 URL）；无内置 Seed；兼容性门控与旧 Seed 降级；`DEVELOPMENT.md`、`AGENTS.md` 纳入 Seed；curator route 随队列入队；id 分配避开 rejected 历史 id；**通用文档/插件去个人化/去项目化** |
+| 2026-12-16 | 0.6.0（同版修订） | 0.5.0（同版修订） | 清理通用 Seed/插件中的个人路径与具体项目引用，仅保留通用抽象；新增仓库根 `.gitignore` 保护 `projects/`，避免 Seed 发布泄露用户数据；curator `maxTokens` 800→1800，避免长轮次产生截断 JSON |
+| 2026-12-16 | 0.6.0（同版修订） | 0.5.0（同版修订） | DSH Client UI 重设计：全高双栏布局（固定项目侧栏 + 独立内容区）、`概览 / 知识 / 设置` 三个 Tab、知识下 `审阅 / 经验召回` 子 Tab、知识审阅卡片折叠正文、字号整体上调（标题 26px / 区块 19px / 正文 13-14px）、不再整页上下堆叠滚动；功能 API 不变 |
+| 2026-12-16 | 0.6.0（同版修订） | 0.5.0（同版修订） | UI 反馈修正：提示改为顶部浮动 toast 且自动消失（成功 3.8s / 失败 6s）；项目列表按当前工作区 `pctx resolve` 结果过滤（不再把无关项目泄漏到其他工作区）；状态/置信度/类型/绑定来源/按钮标签中文化（保留 Hub/Seed/pctx 等专业名词）；绑定文件路径等均为 hub-state 动态数据；已验证条目展开后显示完整正文与来源，候选卡片显示两行正文预览 |
+| 2026-12-16 | 0.6.0（同版修订） | 0.5.0（同版修订） | 知识作者能力：`pctx get/edit`（保留 status）；`confidence` 固定 `low/medium/high/absolute`（低/中/高/绝对可信），`kind` 可自定义；capabilities/seed.features 增加 `knowledge.edit/assist/custom-kind`；插件 UI 新增经验、编辑候选/已验证条目、逐条 AI 优化讨论（AI 只填表，需保存才写 Markdown/通过沉淀）、标签筛选、分页（每页 4 条）；Host 路由 `knowledge-create/edit/assist` + `model-options`；已验证条目默认折叠显示标题+标签+两行预览，底部展开全文与来源；AI 模型下拉从 DSH `llm.listProviders/listModels` 动态读取用户实际可用路由；仍保留无未验证写入原则 |
+| 2026-12-16 | 0.6.0（同版修订） | 0.5.0（同版修订） | 知识筛选增强：原生标签下拉替换为可输入模糊搜索的选择器（子串优先、顺序字符 fuzzy 回退；Enter 选首项/Esc 关闭/全部标签/清除筛选；选中高亮）；新增按标题筛选（候选、已验证、召回；大小写不敏感；与标签 AND；页码重置）；空态和过滤后计数同步；`pctx` 规则/文档同步（固定 confidence、自定义 kind） |
+| 2026-12-16 | 0.6.0（同版修订） | 0.5.0（同版修订） | 工作区→项目手动绑定：新增 `%DSH_HOME%/agenthub-workspaces.json`（按 Hub 路径分组、workspace path 归一化最长前缀匹配；不写 Seed、不改 `project.yaml.root`）；`resolveProject` 先手动绑定后回退 pctx 自动解析（对 state、自动召回/捕获/curator、工具、prompt、/agenthub 全入口生效）；Host `state` 返回 `resolved.source` 与 `autoResolved`，新路由 `workspace-bind`；侧栏“项目绑定”下拉 + 概览手动绑定/目录自动匹配提示；删除/重建 DSH 工作区不丢 Seed 数据，新路径可手动绑定原项目 |
+| 2026-12-16 | 0.6.0（同版修订） | 0.5.0（同版修订） | 会话知识沉淀策略：默认每轮末尾在 `conversation.chat.turnTail` 提示（本次不沉淀/本次沉淀/本会话持续沉淀/本会话始终不沉淀），默认不选则不沉淀且不入队；策略/结果持久化于 `agenthub-sessions.json`，未决轮次只暂存 Host 内存；选定后状态条下拉可随时取反（更改仅下一轮起生效），只显示最新已处理轮次；Host 路由 `turn-kb-state`/`turn-kb-action`；`off/never` 只阻止未来入队，不删已有队列/候选；`agent/turn-stopping` 由 `ask/auto/off` 策略驱动 |
+| 2026-12-16 | 0.6.0（首版 GitHub Release） | 0.5.0（首版 GitHub Release） | Git 发布/版本受控基础设施：Seed 仓库与插件仓库初始化 `main` + 不可移动 tag（`seed-v0.6.0` / `dsh-v0.5.0`），各加 GitHub Actions Release 工作流；新增 `tools/release/package_seed.py`、`scripts/package_plugin_release.py` 生成 zip/manifest/SHA256；插件新增 GitHub Releases 版本目录：`seed-releases`、`plugin-releases`、`seed-install-release`（校验 sha256/contract、解压到新目录、默认复制当前 Hub projects、写 release 绑定元数据）；Settings 提供 Seed 版本选择/安装与插件版本/下载链接 |
+
+> 之后每次对外发布 Seed 必须更新 `seed.json` 的 `seedVersion` 并在 Release/Tag 说明中列出变更，同时在本表追加一行。
+
+---
+
+## 6. 下一步优化待办
+
+- 为 Seed 仓库建立 GitHub/Gitee 发布源与 Release/Tag；把 URL 填到插件 `seedSources` 并测试真实网络下载。（目前默认源 URL 为空）
+- 已绑定 Hub 的 **Seed 核心升级/迁移执行器**（备份、保留 `projects/`、按需迁移脚本）；目前只有初始化/绑定/兼容检查。
+- 自动检查新 Seed 版本 / 更新提示。
+- 语义/embedding 召回、反馈重排、查询评测（当前仍是词法 + 阈值）。
+- 其它 IDE 适配器 / collector；MCP 适配；跨项目知识提升。
+- `pctx retro` / `history/` 仍未实现。
+
+---
+
+## 7. 如何优化（给下个 Agent 的操作清单）
+
+### 改 Seed 核心前
+1. 读本文件 + `specs/02-pctx-cli.md`、`specs/05-knowledge-layer.md`、`specs/06-dsh-plugin.md`。
+2. 先跑基线（`<Hub>` 换成实际路径，`<project-id>` 换成一个已存在项目）：
+   ```powershell
+   py -3 "<Hub>\tools\pctx\pctx.py" capabilities --json
+   py -3 "<Hub>\tools\pctx\pctx.py" validate <project-id>
+   ```
+3. 确认改动属于 Seed 通用核心还是某个 `projects/<id>` 用户数据；两者不要混。
+
+### 改 `pctx` / Seed 结构时
+- 在 `<Hub>/tools/pctx/pctx.py` 改代码；改完 `py -3 -m py_compile`，用**临时 Hub**测试新增命令（不要污染任何项目 knowledge）；再跑 `pctx validate/doctor`。
+- 新命令/参数/校验写进 `specs/02-pctx-cli.md`；知识模型写 `specs/05-knowledge-layer.md`；插件接口写 `specs/06-dsh-plugin.md`。
+- 新增插件依赖的变更时：
+  - 升 `seed.json` 的 `seedVersion`；
+  - 若改变插件接口/文件布局/命令契约，升 `contractVersion` 并同步调整插件 `SUPPORTED_CONTRACT`、`minPluginVersion`；
+  - 若只是内容/文档更新，升 `seedVersion` 即可。
+- 更新本文件第 3、4、5 节；历史不要删，只追加版本行。
+- 发版前：确认 `pctx capabilities --json` 输出与 `seed.json` 一致；验证压缩包根目录能识别 `seed.json`/`hub.yaml`；确认 `projects/` 不在发布包里，grep 不含个人路径/项目信息。
+- 不要在通用文件里写死本机/个人路径。需要默认值就用 `os.homedir()` 等常规路径推导，或由用户选择/绑定。
+
+### 发布 GitHub Release（Seed / 插件）
+
+- Seed 官方仓库：`inner-purity/AgentHub-Seed`，tag 格式 `seed-v<seedVersion>`；插件官方仓库：`inner-purity/dsh-agenthub`，tag 格式 `dsh-v<pluginVersion>`。两个仓库的 `.github/workflows/release.yml` 在对应 tag 推送时构建并发布 GitHub Release。
+- Seed 本地产物：`py -3 tools/release/package_seed.py --check-tag seed-v<version> --out dist`；插件：`py -3 scripts/package_plugin_release.py --check-tag dsh-v<version> --out dist`。
+- Release 资产命名：Seed `AgentHub-Seed-<version>.zip` + `seed-release.json` + `SHA256SUMS.txt`；插件 `dsh-agenthub-<version>.zip` + `plugin-release.json` + `SHA256SUMS.txt`。
+- 发布校验：tag 必须等于 manifest/package 版本；脚本从 `index.js` 校验 `PLUGIN_VERSION` 与 `MIN/MAX_SUPPORTED_CONTRACT`；CI 产出带 SHA256 的 manifest；**发布 tag 不可移动，主分支不是发布通道**。
+- 版本适配：以 `contractVersion` + `features` 为准；插件声明支持契约范围，Seed 发布增加 features 时旧插件应能读取并隐藏未知功能；破坏性变更升 contract 并发布新插件。插件不覆盖/修改 Seed 数据。
+- 数据边界：安装新 Seed 版本到新目录；默认保留旧目录；插件可选用 `copyProjectsFrom` 复制旧 Hub 的 `projects/` 到新版本，绝不覆盖已有非空目标。测试 release 下载/选择器后再删除临时 Hub。
+
+### 改 DSH 插件时
+- 插件在用户选择的文件夹中（本文档不记录个人路径）；包 `@local/dsh-agenthub`。
+- 改 `index.js` / `client.js` 后 `node --check`，mock（临时 Hub + 伪 ctx/LLM）覆盖新增路由/工具/队列/curator；真实 UI 验证关键流程（hot reload 用 plugin_manager `set_bundle @local/dsh-agenthub enabled:true`；如 `set_plugin include:dsh-agenthub` 报 unaddressable，用 set_bundle）。
+- 不要把 Seed 拷贝进插件包；源 URL 列表在插件配置/向导中；保留本地已有 Seed 入口。
+- 绑定变化后注意 `config.hubPath`/`pctxPath` 是运行时共享对象；切换后清 curator timer/锁，刷新 `state`。
+- JSON/YAML 文件保持无 BOM；版本号同时更新 `package.json`、README 和本文件。
+- **通用文档/插件中禁止写个人路径、用户名、项目名；示例用占位符。**
+
+### 让每个 Agent 都维护这份文档
+- **硬性规则：任何优化 Seed 的 Agent，在结束前必须更新本文件的「版本记录」**（加一行：日期 / seedVersion / 插件版本 / 改了什么 / 验证什么），并更新受影响的「当前状态 / 设计决定 / 优化待办」。
+- 如果只改某个项目的数据，不必改 Seed 版本；若涉及 Seed 规则，再改本文件。
+- Hub 根 `AGENTS.md`、`pctx` 渲染的 AGENTS.md managed block、项目入口 skill 模板、bootstrap skill、插件系统 prompt 都保留指向本文件的提示。
+- 提交前自查：本文件是否反映“现在是什么、为什么、改过什么、下一步”？通用文件是否不含个人/项目信息？
+
+---
+
+## 8. 已知安全/行为边界
+
+- 不存密钥、口令、令牌；会话摘录入库前由 curator 过滤；不采集生产敏感数据。
+- 不要自动化真实生产设备/生产库；各项目在自己的 `project.yaml` → `safety` 里声明允许范围。
+- 自动召回是辅助；若与当前代码/可复现证据冲突，以代码/证据为准并更新知识状态。
+- 插件不因自动召回/自动沉淀失败阻塞对话；queue 失败保留可重试。
+- 切换 Hub 不等于迁移数据：旧 Hub 原地保留，**不会自动移动项目/知识**；新 Hub 里没有的项目需重新 `pctx new`（或后续“导入旧项目”功能）。

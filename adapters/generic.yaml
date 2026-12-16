@@ -1,0 +1,8 @@
+schemaVersion: 1
+id: generic
+name: AGENTS.md (generic)
+status: active
+notes: "任何读取 AGENTS.md 的 Agent/IDE 都可用；只写入口指针，不创建 skill 链接。"
+entry:
+  file: AGENTS.md
+  mode: managed-block

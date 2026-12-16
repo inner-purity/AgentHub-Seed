@@ -1,0 +1,11 @@
+schemaVersion: 1
+id: dsh
+name: DeepSeek Harness
+status: active
+notes: "DSH 0.3.0-rc.2：项目级 skill 从最近 git 根的 .dsh/skills 发现；AGENTS.md 作为通用指令入口。"
+entry:
+  file: AGENTS.md
+  mode: managed-block
+skills:
+  dir: .dsh/skills
+  mode: junction

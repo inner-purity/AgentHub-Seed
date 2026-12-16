@@ -1,0 +1,11 @@
+schemaVersion: 1
+name: AgentHub
+description: "本地、文件优先的项目上下文枢纽：所有 Agent/IDE 共用的一套资料 + 确定性 CLI。"
+paths:
+  projects: projects
+  adapters: adapters
+  templates: templates
+  tools: tools
+  specs: specs
+defaults:
+  cardMaxChars: 2400

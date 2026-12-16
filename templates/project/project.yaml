@@ -1,0 +1,26 @@
+schemaVersion: 1
+id: {{project_id}}
+name: {{project_name_yaml}}
+description: {{description_yaml}}
+status: active
+aliases: []
+entrySkill: {{project_id}}-context
+root: {{root_yaml}}
+stack: {{stack_yaml}}
+commands: {}
+# 由 Agent / 人补全并验证后把 verified 改为 true。示例：
+# commands:
+#   build:
+#     shell: powershell
+#     run: "..."
+#     cwd: "."
+#     verified: false
+#     notes: ""
+# safety:
+#   人工审阅后填写：environment / allowed / forbidden / confirmRequired / notes
+docs:
+  project: docs/project
+  process: docs/process
+  inbox: docs/inbox
+adapters: {{adapters_yaml}}
+updatedAt: "{{date}}"

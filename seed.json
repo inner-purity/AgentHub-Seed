@@ -1,0 +1,31 @@
+{
+  "name": "AgentHub",
+  "description": "File-first project context, knowledge and workflow hub for AI coding agents; the DSH plugin is a thin adapter.",
+  "seedVersion": "0.6.0",
+  "contractVersion": 2,
+  "minPluginVersion": "0.5.0",
+  "pctxVersion": "0.5.0",
+  "released": "2026-12-16",
+  "features": [
+    "project.list",
+    "project.show",
+    "project.resolve",
+    "project.card",
+    "project.search",
+    "project.validate",
+    "project.doctor",
+    "project.render",
+    "project.new",
+    "knowledge.remember",
+    "knowledge.recall",
+    "knowledge.recall.status",
+    "knowledge.recall.min-score",
+    "knowledge.lifecycle",
+    "knowledge.dedupe",
+    "knowledge.validate",
+    "knowledge.review",
+    "knowledge.edit",
+    "knowledge.assist",
+    "knowledge.custom-kind"
+  ]
+}

@@ -1,0 +1,19 @@
+# ── User / project data: NEVER publish in the Seed repository ───────────────
+# Each user's projects/<id>/ contains private code facts, knowledge, docs and evidence.
+/projects/*
+!/projects/.gitkeep
+
+# Build outputs (release assets are published through GitHub Releases, never committed)
+/dist/
+
+# Runtime / generated data in the Seed core (safe to regenerate)
+/cache/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.DS_Store
+Thumbs.db
+*.log
+*.bak
+.env

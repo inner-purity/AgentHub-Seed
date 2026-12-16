@@ -67,8 +67,8 @@ Hub 位置解析：`--hub` > 环境变量 `PCTX_HOME` > 脚本所在目录（`<h
 ## GitHub 发布与版本
 
 - 官方仓库：<https://github.com/inner-purity/AgentHub-Seed>
-- 发布 tag：`seed-v<seedVersion>`（例：`seed-v0.6.1`）；推送 tag 后由 `.github/workflows/release.yml` 构建并创建 GitHub Release。
-- 本地构建：`py -3 tools/release/package_seed.py --check-tag seed-v0.6.1 --out dist`
+- 发布 tag：`seed-v<seedVersion>`（例：`seed-v0.6.2`）；推送 tag 后由 `.github/workflows/release.yml` 构建并创建 GitHub Release。
+- 本地构建：`py -3 tools/release/package_seed.py --check-tag seed-v0.6.2 --out dist`
 - Release 资产：`AgentHub-Seed-<version>.zip`、`seed-release.json`（含 `seedVersion` / `contractVersion` / `features` / `sha256` / `asset`）、`SHA256SUMS.txt`。
 - ZIP 只含 Seed core，不含 `projects/*` 用户数据、`dist/`、`.git/`；`project.yaml.root` 与用户项目数据保持本地。
 - 仓库根 `release-index.json` 是稳定的版本目录（`version` / `tag` / `contractVersion` / `features` / `asset` / `sha256` / `downloadUrl` / `sourceArchiveUrl`）；`.github/workflows/release.yml` 在发布后调用 `tools/release/update_release_index.py` 自动合并并提交到 `main`。插件优先读取该静态索引和 Release/tag 源码归档，GitHub REST API 仅作降级回退，避免匿名 API 配额影响版本选择。

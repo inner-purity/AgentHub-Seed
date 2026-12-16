@@ -4,7 +4,7 @@
 > 每次改动 Seed 核心（`tools/pctx`、`templates/`、`specs/`、`adapters/`、`seed.json`、`README.md`、本文件、Hub 级 skills）或插件后，必须回到这里更新「当前状态」「设计决定」「版本记录」「优化待办」。
 > 不要删除历史记录；版本是追加式的。若改了插件依赖的结构或命令，还要同步 `seed.json` 的 `contractVersion` 与插件支持范围。
 
-最后更新：2026-12-16 · 当前 Seed `0.6.0` · `contractVersion 2` · 插件 `0.5.0`。
+最后更新：2026-12-16 · 当前 Seed `0.6.1` · `contractVersion 2` · 插件 `0.5.1`。
 
 ---
 
@@ -137,6 +137,7 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 | 2026-12-16 | 0.6.0（同版修订） | 0.5.0（同版修订） | 工作区→项目手动绑定：新增 `%DSH_HOME%/agenthub-workspaces.json`（按 Hub 路径分组、workspace path 归一化最长前缀匹配；不写 Seed、不改 `project.yaml.root`）；`resolveProject` 先手动绑定后回退 pctx 自动解析（对 state、自动召回/捕获/curator、工具、prompt、/agenthub 全入口生效）；Host `state` 返回 `resolved.source` 与 `autoResolved`，新路由 `workspace-bind`；侧栏“项目绑定”下拉 + 概览手动绑定/目录自动匹配提示；删除/重建 DSH 工作区不丢 Seed 数据，新路径可手动绑定原项目 |
 | 2026-12-16 | 0.6.0（同版修订） | 0.5.0（同版修订） | 会话知识沉淀策略：默认每轮末尾在 `conversation.chat.turnTail` 提示（本次不沉淀/本次沉淀/本会话持续沉淀/本会话始终不沉淀），默认不选则不沉淀且不入队；策略/结果持久化于 `agenthub-sessions.json`，未决轮次只暂存 Host 内存；选定后状态条下拉可随时取反（更改仅下一轮起生效），只显示最新已处理轮次；Host 路由 `turn-kb-state`/`turn-kb-action`；`off/never` 只阻止未来入队，不删已有队列/候选；`agent/turn-stopping` 由 `ask/auto/off` 策略驱动 |
 | 2026-12-16 | 0.6.0（首版 GitHub Release） | 0.5.0（首版 GitHub Release） | Git 发布/版本受控基础设施：Seed 仓库与插件仓库初始化 `main` + 不可移动 tag（`seed-v0.6.0` / `dsh-v0.5.0`），各加 GitHub Actions Release 工作流；新增 `tools/release/package_seed.py`、`scripts/package_plugin_release.py` 生成 zip/manifest/SHA256；插件新增 GitHub Releases 版本目录：`seed-releases`、`plugin-releases`、`seed-install-release`（校验 sha256/contract、解压到新目录、默认复制当前 Hub projects、写 release 绑定元数据）；Settings 提供 Seed 版本选择/安装与插件版本/下载链接 |
+| 2026-12-16 | 0.6.1 | 0.5.1 | GitHub Release 补丁：插件 0.5.0 实测匿名 API 配额耗尽时 release 读取失败 → 0.5.1 用 `GITHUB_TOKEN`/`GH_TOKEN` 或现有 Git credential helper（非交互）获取 GitHub token，Release 资产改用已鉴权 asset API，release 列表缓存 5 分钟；Seed 0.6.1 仅同步版本文档，发布 `seed-v0.6.1`；实测官方 Release 列表、插件版本列表、SHA256 下载安装与绑定 |
 
 > 之后每次对外发布 Seed 必须更新 `seed.json` 的 `seedVersion` 并在 Release/Tag 说明中列出变更，同时在本表追加一行。
 

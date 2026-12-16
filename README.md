@@ -67,8 +67,8 @@ Hub 位置解析：`--hub` > 环境变量 `PCTX_HOME` > 脚本所在目录（`<h
 ## GitHub 发布与版本
 
 - 官方仓库：<https://github.com/inner-purity/AgentHub-Seed>
-- 发布 tag：`seed-v<seedVersion>`（例：`seed-v0.6.0`）；推送 tag 后由 `.github/workflows/release.yml` 构建并创建 GitHub Release。
-- 本地构建：`py -3 tools/release/package_seed.py --check-tag seed-v0.6.0 --out dist`
+- 发布 tag：`seed-v<seedVersion>`（例：`seed-v0.6.1`）；推送 tag 后由 `.github/workflows/release.yml` 构建并创建 GitHub Release。
+- 本地构建：`py -3 tools/release/package_seed.py --check-tag seed-v0.6.1 --out dist`
 - Release 资产：`AgentHub-Seed-<version>.zip`、`seed-release.json`（含 `seedVersion` / `contractVersion` / `features` / `sha256` / `asset`）、`SHA256SUMS.txt`。
 - ZIP 只含 Seed core，不含 `projects/*` 用户数据、`dist/`、`.git/`；`project.yaml.root` 与用户项目数据保持本地。
 - 兼容性以 `seed.json` → `contractVersion` + `features` 为准，`seedVersion` 是发布/选择用的版本号。新插件兼容范围内的旧 Seed；新 Seed 在相同 contract 内保持旧插件可读（未知 features 应降级隐藏），破坏性变化必须升 `contractVersion`。

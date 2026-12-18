@@ -4,6 +4,7 @@
 
 [![Release](https://img.shields.io/github/v/release/inner-purity/AgentHub-Seed?label=release&style=flat-square)](https://github.com/inner-purity/AgentHub-Seed/releases)
 [![DSH plugin](https://img.shields.io/badge/DSH-dsh--agenthub-24292f?style=flat-square)](https://github.com/inner-purity/dsh-agenthub)
+[![License](https://img.shields.io/github/license/inner-purity/AgentHub-Seed?style=flat-square)](https://github.com/inner-purity/AgentHub-Seed/blob/main/LICENSE)
 
 > 一套项目资料、经验与确定性命令，给不同 Agent / IDE 共用；数据留在本地，不绑定某个产品、某个会话或某个模型。
 
@@ -83,6 +84,7 @@ flowchart TB
 ├── README.md                 # 本文件：公开介绍
 ├── MAINTAINING.md            # 手动维护指南
 ├── DEVELOPMENT.md            # 给 Agent 的详细开发/版本手册
+├── LICENSE                   # MIT 许可证
 ├── AGENTS.md                 # Hub 根目录的 Agent 入口
 ├── specs/                    # 数据格式、CLI、知识层、插件契约
 ├── adapters/                 # IDE 适配器定义
@@ -229,4 +231,4 @@ pctx merge my-project <target-id> <source-id>
 
 ## License
 
-当前仓库尚未声明许可证；对外分发前请先确认并补充 `LICENSE`。
+本项目采用 [MIT License](LICENSE)。

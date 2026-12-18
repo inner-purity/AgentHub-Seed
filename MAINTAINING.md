@@ -193,3 +193,7 @@ Seed 没有原地升级/自动迁移命令：升级时使用新的版本目录�
 - [`specs/05-knowledge-layer.md`](specs/05-knowledge-layer.md)：知识层
 - [`specs/06-dsh-plugin.md`](specs/06-dsh-plugin.md)：插件与 Seed 的交互契约
 - [dsh-agenthub 插件](https://github.com/inner-purity/dsh-agenthub) · [插件维护说明](https://github.com/inner-purity/dsh-agenthub/blob/main/MAINTAINING.md)
+
+## License
+
+本项目采用 [MIT License](LICENSE)。

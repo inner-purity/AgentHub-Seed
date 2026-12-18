@@ -19,7 +19,7 @@ Hub 框架与具体项目无关。`projects/<id>/` 是用户项目数据（项�
 
 ## 快速开始（本地直接使用）
 
-要求：Python 3 + PyYAML。把下面的 `<Hub>` 换成你实际选择的 Hub 目录（插件默认候选是 `~/Documents/AgentHub`，也可在 AgentHub 页面的“Hub 位置与 Seed”里选择或初始化）。
+要求：Python 3.8+ + PyYAML。DSH 插件会自动优先使用 DSH 自带的 Python runtime（含 PyYAML）；如果把 Seed 独立使用，请确保系统 Python 3.8+ 可用并安装 PyYAML。把下面的 `<Hub>` 换成你实际选择的 Hub 目录（插件默认候选是 `~/Documents/AgentHub`，也可在 AgentHub 页面的“切换到已有 Seed / 安装新 Seed”里选择或安装）。
 
 ```powershell
 $Hub = 'C:\path\to\AgentHub'

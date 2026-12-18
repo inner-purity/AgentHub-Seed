@@ -6,7 +6,7 @@
 
 **文档分工：** [README.md](README.md) 是 GitHub 公开介绍与使用；[MAINTAINING.md](MAINTAINING.md) 是 Hub 维护者的手动维护指南；本文件是 Agent / 开发者的完整设计、版本历史与维护规则。
 
-最后更新：2026-12-18 · 当前 Seed `0.6.3` · `contractVersion 2` · 插件 `0.5.6`。
+最后更新：2026-12-18 · 当前 Seed `0.6.4` · `contractVersion 2` · 插件 `0.5.9`。
 
 ---
 
@@ -146,6 +146,7 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 | 2026-12-18 | 0.6.2（同版修订） | 0.5.4 | 跨设备审计与修复：插件优先自动发现 DSH 自带 Python runtime（含 PyYAML），再回退 `AGENTHUB_PYTHON` / 配置 python / Windows `py -3` / PATH `python3`/`python`；每个候选执行 `import yaml` 验证，失败时设置 `runtime_error` 并显示候选与安装提示，不再把 `python: py` 写死在默认配置；Seed 解压改为纯 Node ZIP（zlib、CRC、路径穿越/符号链接/大小检查），不依赖 tar/PowerShell；`~` 路径展开、Windows 才大小写折叠、旧设备绑定路径缺失的明确提示与配置回退、pctxPath 失效自动回退；JSON 侧车文件原子写入 + `.bak` 备份/恢复；新增 `agenthub.log`（2MB 轮转、token/主目录脱敏、不记录正文）；Host 状态与 Settings 显示运行环境（Python/PyYAML/来源）和异常原因 |
 | 2026-12-18 | 0.6.2（同版修订） | 0.5.5 | 日志编码修复：`agenthub.log` 改为 UTF-8 with BOM（Windows PowerShell 5.1/旧编辑器正常显示中文），已有日志在下次写入时补 BOM；子进程 stdout/stderr 改为先严格 UTF-8 解码、失败回退 GB18030/GBK/Windows-1252，避免 Python/系统中文错误（如缺 PyYAML）乱码；日志字段上限提升至 4000 字符并保留完整错误摘要，确保用户能看到根因 |
 | 2026-12-18 | 0.6.3 | 0.5.6 | 公开文档重构：插件 `README.md` 改为 GitHub 展示页（定位、功能、架构/Seed 关系图、DSH 使用、目录、运行环境、配置摘要、数据安全、交叉链接），新增 `MAINTAINING.md` 承载代码地图、路由/hooks、完整配置、日志/备份、发布与维护规则；Seed `README.md` 改为公开介绍（pctx 原理、插件/Seed 关系图、目录、快速开始、经验层、手动维护摘要），新增 `MAINTAINING.md` 承载手动维护流程；`DEVELOPMENT.md` 保留深层设计与版本手册并补文档分工；插件包纳入 `MAINTAINING.md`；Python 最低版本统一为 3.9+ |
+| 2026-12-18 | 0.6.4 | 0.5.9 | 许可与插件入口文案：两仓库统一采用 MIT License，新增根 `LICENSE`（package.json/seed.json 声明 license 字段）；Seed README 增加 License badge 与 MIT section，MAINTAINING 补 License；插件 README 开头改为“AgentHub 在 DeepSeek Harness 里的插件”并先引流到 AgentHub 再展开介绍，去掉文件先行表述；插件包把 LICENSE 纳入发布文件 |
 
 > 之后每次对外发布 Seed 必须更新 `seed.json` 的 `seedVersion` 并在 Release/Tag 说明中列出变更，同时在本表追加一行。
 

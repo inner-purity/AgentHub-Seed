@@ -1,76 +1,232 @@
-# AgentHub
+# AgentHub Seed
 
-本地、文件优先、工具无关的项目上下文枢纽。给不同的 Agent / IDE 共用一套项目资料、经验与确定性命令，不绑定某个产品、某个会话。
+**文件优先、工具无关的本地项目上下文与经验库。**
 
-- **事实在磁盘上**：Markdown / YAML / JSON。人可以直接读、grep、diff、备份。
-- **引擎**：`tools/pctx/pctx.py`，确定性 CLI，不调用 LLM、不访问网络。任何能执行命令的 Agent 都能用。
-- **适配器**：只往项目根目录写很薄的入口（如 `AGENTS.md`）和目录链接（如 `.dsh/skills`），让各 IDE 自动发现 Hub 里的资料。
-- **前端**：可选的 DSH 插件（`dsh-agenthub`）+ AgentHub 页面，只是薄适配，不是事实源；插件不内置 Seed，按绑定/下载的 Hub 工作。
+[![Release](https://img.shields.io/github/v/release/inner-purity/AgentHub-Seed?label=release&style=flat-square)](https://github.com/inner-purity/AgentHub-Seed/releases)
+[![DSH plugin](https://img.shields.io/badge/DSH-dsh--agenthub-24292f?style=flat-square)](https://github.com/inner-purity/dsh-agenthub)
 
-Hub 框架与具体项目无关。`projects/<id>/` 是用户项目数据（项目资料、知识、证据、缓存）；**`projects/` 不属于 Seed 发布包**，也不应出现在 Seed 的来源仓库里。
+> 一套项目资料、经验与确定性命令，给不同 Agent / IDE 共用；数据留在本地，不绑定某个产品、某个会话或某个模型。
 
-## Seed 发布与开发
+| | |
+|---|---|
+| **Seed 仓库** | <https://github.com/inner-purity/AgentHub-Seed> |
+| **配套 DSH 插件** | <https://github.com/inner-purity/dsh-agenthub> |
+| **手动维护说明** | [MAINTAINING.md](MAINTAINING.md) |
+| **开发与版本手册** | [DEVELOPMENT.md](DEVELOPMENT.md) |
+| **DSH 插件使用说明** | [dsh-agenthub README](https://github.com/inner-purity/dsh-agenthub/blob/main/README.md) |
 
-- `seed.json`：Seed 发布清单（`seedVersion` / `contractVersion` / `minPluginVersion` / `pctxVersion` / `features`）。
-- `pctx capabilities --json`：插件与 Seed 的稳定握手入口。
-- [DEVELOPMENT.md](DEVELOPMENT.md)：**给 Agent 的开发维护手册**。改 Seed 前必读；每次改完 Seed 核心，追加版本记录并更新受影响的章节。
-- Seed 通过 GitHub / Gitee / 自定义 HTTPS ZIP 源或本地目录由插件初始化；不内置在插件里。
-- **发布前确认 `projects/` 未被提交进 Seed 仓库**（仓库根 `.gitignore` 已排除 `projects/*` 与缓存；只提交通用核心）。用户数据永远由用户自己保留/备份。
+## 这是什么
 
-## 快速开始（本地直接使用）
+AgentHub Seed 是 AgentHub 的**核心发行内容**：文件格式、`pctx` 命令、规范（specs）、项目模板、适配器和通用 skill。
 
-要求：Python 3.8+ + PyYAML。DSH 插件会自动优先使用 DSH 自带的 Python runtime（含 PyYAML）；如果把 Seed 独立使用，请确保系统 Python 3.8+ 可用并安装 PyYAML。把下面的 `<Hub>` 换成你实际选择的 Hub 目录（插件默认候选是 `~/Documents/AgentHub`，也可在 AgentHub 页面的“切换到已有 Seed / 安装新 Seed”里选择或安装）。
+一个实际使用的 **Hub 实例** = Seed 内容 + 用户自己的 `projects/` 数据。Seed 发布包只包含前者；`projects/` 永远由用户本地保有，不进入 Seed 仓库或 Release。
 
-```powershell
-$Hub = 'C:\path\to\AgentHub'
-py -3 "$Hub\tools\pctx\pctx.py" capabilities --json
-py -3 "$Hub\tools\pctx\pctx.py" list
-py -3 "$Hub\tools\pctx\pctx.py" validate <project-id>
-py -3 "$Hub\tools\pctx\pctx.py" card <project-id>
-py -3 "$Hub\tools\pctx\pctx.py" doctor <project-id>
+- **事实在磁盘上**：Markdown / YAML / JSON，可以直接阅读、grep、diff 和备份。
+- **确定性引擎**：`tools/pctx/pctx.py` 是 Python CLI，不调用 LLM、不访问网络。
+- **薄适配器**：只写很薄的入口（如 `AGENTS.md`）和目录链接（如 `.dsh/skills`），让不同 IDE 自动发现 Hub 资料。
+- **可选前端**：[dsh-agenthub](https://github.com/inner-purity/dsh-agenthub) 是 DSH 的薄适配插件；不内置 Seed，也不是事实源。
+
+## 架构与工作原理
+
+```mermaid
+flowchart LR
+  U["用户 / Agent"] --> IDE["任意 IDE / DSH"]
+  DSH["dsh-agenthub<br/>可选 DSH 前端"] --> P["pctx 确定性 CLI"]
+  IDE --> P
+  P --> M["seed.json / hub.yaml<br/>契约与路径"]
+  P --> S["specs / templates / adapters<br/>规范、模板、适配器"]
+  P --> PR["projects/{id}<br/>project.yaml / card.md"]
+  PR --> K["knowledge/<br/>entries / inbox"]
+  PR --> EV["docs / evidence / scenarios ..."]
+  P -->|"渲染"| IN["AGENTS.md / .dsh/skills"]
 ```
 
-Hub 位置解析：`--hub` > 环境变量 `PCTX_HOME` > 脚本所在目录（`<hub>/tools/pctx/` 向上找 `hub.yaml`）。
+`pctx` 的工作方式：
 
-## 目录
+1. 根据 `--hub`、环境变量 `PCTX_HOME` 或脚本位置找到 Hub。
+2. 读取 `hub.yaml`、项目清单和文件；读命令不修改数据。
+3. 写命令（`new`、`render`、`remember`、`promote` 等）显式修改项目包或适配入口。
+4. `pctx capabilities --json` 返回 `seedVersion`、`contractVersion`、`pctxVersion` 与 features，供插件握手和兼容判断。
 
-- `seed.json` — Seed 发布清单与契约版本
-- `DEVELOPMENT.md` — 给 Agent 的开发维护手册（读我；改 Seed 必更新）
-- `AGENTS.md` — 在 Hub 根工作的 Agent 入口
-- `specs/` — 契约（先读 `specs/00-hub-layout.md`）
-- `adapters/` — IDE 适配器定义
-- `tools/pctx/` — 引擎
-- `templates/project/` — 新项目模板（`pctx new`）
-- `skills/` — Hub 级全局 skill（如 `agenthub-bootstrap`）
-- `projects/<id>/` — 用户项目包（不进 Seed 发布包；当前工作区私有）
-- `cache/` — 生成/临时数据（可选，重建即可）
+### 与 DSH 插件的关系
 
-## 经验层
+```mermaid
+flowchart TB
+  SD["AgentHub Seed<br/>文件契约 + pctx + 模板"]
+  PL["dsh-agenthub 插件<br/>DSH Host + Web Client"]
+  HUB["Hub 实例<br/>Seed + projects/"]
+  SR["Seed Release<br/>seed-v*"]
+  PR["Plugin Release<br/>dsh-v*"]
+  SD -->|"提供核心内容"| HUB
+  PL -->|"安装 / 绑定"| HUB
+  PL -->|"调用 pctx / 读取 seed.json"| SD
+  SD -->|"contractVersion / features"| PL
+  SD --> SR
+  PL --> PR
+```
 
-`projects/<id>/knowledge/` 存原子经验：`candidate`（线索，必须审阅）/ `verified`（可直接遵循）/ `stale` / `superseded`。
+| | AgentHub Seed | `dsh-agenthub` 插件 |
+|---|---|---|
+| 负责 | 数据格式、`pctx`、规范、模板、适配器 | DSH 页面、hooks、工具、Hub/Seed 管理 |
+| 版本 | `seed-v<version>` | `dsh-v<version>` |
+| 契约 | `seed.json.contractVersion`；当前为 **2** | 声明支持契约 **1..2** |
+| 数据 | `projects/` 由用户维护，不随发布包分发 | 不存项目数据；只在 `DSH_HOME` 存适配器状态 |
 
-- 写：`pctx remember <project> ...`，默认 candidate，近似查重。
-- 召回：`pctx recall <project> "<关键词>" [--status verified] [--min-score N]`；默认只返回 verified+candidate。
-- 生命周期：`pctx promote / reject / stale / merge`；原文修改：`pctx get` + `pctx edit`（保留 status、写 updated；confidence 固定 低/中/高/绝对可信，kind 可自定义）。
-- 详见 `specs/05-knowledge-layer.md`；DSH 插件自动召回默认只注入 verified，LLM curator 只生成 candidate。
-- DSH 插件“知识”页支持：新增经验、编辑候选或已验证条目、逐条 AI 优化讨论（AI 建议只填表单，需用户保存才落盘）、通过沉淀、按标题筛选、可输入模糊搜索的标签选择器与分页。侧栏“项目绑定”可手动指定当前工作区对应的项目；该别名保存在 DSH profile，不修改 Seed 的 `project.yaml.root`。每轮对话末尾可确认本轮是否沉淀（本次不沉淀/本次沉淀/本会话持续/本会话始终不），选定后仍可在状态条下拉中改动本会话后续策略。
+**兼容原则：** 兼容判断以 `contractVersion` + `features` 为准；同契约内可增加功能，未知 feature 应优雅降级；破坏性变化必须升契约并发布新插件。
 
-## 适配器 / 知识 / 插件
+## 目录结构
 
-- `specs/02-pctx-cli.md` — 命令面
-- `specs/05-knowledge-layer.md` — 知识层
-- `specs/06-dsh-plugin.md` — DSH 插件（动态 Hub 绑定、Seed 源与兼容、自动召回/curator/审阅）
-- `specs/03-ide-adapters.md`、`specs/04-docs-taxonomy.md` — 适配与文档分类
+```text
+<Hub>/
+├── seed.json                 # Seed 发布清单、版本、契约、features
+├── hub.yaml                  # Hub 路径配置
+├── README.md                 # 本文件：公开介绍
+├── MAINTAINING.md            # 手动维护指南
+├── DEVELOPMENT.md            # 给 Agent 的详细开发/版本手册
+├── AGENTS.md                 # Hub 根目录的 Agent 入口
+├── specs/                    # 数据格式、CLI、知识层、插件契约
+├── adapters/                 # IDE 适配器定义
+├── templates/project/        # pctx new 使用的项目模板
+├── skills/                   # Hub 级通用 skills
+├── tools/
+│   ├── pctx/pctx.py          # 确定性 CLI 引擎
+│   └── release/              # 打包与 release-index 更新脚本
+├── release-index.json        # 静态版本目录（发布 workflow 更新）
+└── projects/
+    └── <project-id>/         # 用户项目数据，不属于 Seed 发布包
+        ├── project.yaml
+        ├── card.md
+        ├── docs/             # project / process / inbox
+        ├── knowledge/
+        │   ├── entries/      # verified（及历史状态）
+        │   └── inbox/        # candidate
+        ├── skills/           # 项目级入口 skill
+        ├── evidence/
+        ├── history/
+        ├── scenarios/
+        └── cache/            # 可重建的缓存/队列
+```
 
-**开发规则：** 任何 Agent 修改 Seed 核心前读 [DEVELOPMENT.md](DEVELOPMENT.md)，结束前更新其版本记录与相关章节；不要把任何个人路径、账号或具体项目数据写进通用 Seed 文件/插件代码。
+发布包会排除 `.git/`、`dist/`、缓存、`projects/*` 等，只带 Seed core；只保留 `projects/.gitkeep`。**不要把用户项目数据提交到 Seed 仓库。**
 
-## GitHub 发布与版本
+## 快速开始
+
+### 方式 A：通过 DSH 插件使用（推荐）
+
+1. 安装 [dsh-agenthub](https://github.com/inner-purity/dsh-agenthub) 插件。
+2. 在 AgentHub → 设置 中选择：
+   - **切换到已有 Seed**：绑定一个已有本地 Seed 目录；
+   - **安装新 Seed（GitHub Releases）**：从本仓库 Release 安装到新的 Hub 目录，并可选复制旧 Hub 的 `projects/`。
+3. 在 DSH 的侧栏选择工作区；插件会按项目配置解析项目。首次使用也可在“项目绑定”里手动指定。
+4. 之后就可以在对话中使用上下文/召回/沉淀，并在 AgentHub 页面审阅知识。
+
+插件会自动优先使用 DSH 自带的 Python runtime；不用单独安装 `tar`/`unzip`。完整说明见 [dsh-agenthub README](https://github.com/inner-purity/dsh-agenthub/blob/main/README.md)。
+
+### 方式 B：独立使用 pctx
+
+要求：**Python 3.9+ 和 PyYAML**。在 Windows 上用 `py -3` 替换下面的 `python3`。
+
+```bash
+# 把 <Hub> 替换为 Seed 目录或 Release 解压目录
+python3 <Hub>/tools/pctx/pctx.py --hub <Hub> capabilities --json
+python3 <Hub>/tools/pctx/pctx.py --hub <Hub> list
+
+# 从模板创建一个项目包，并渲染适配入口
+python3 <Hub>/tools/pctx/pctx.py --hub <Hub> new my-project \
+  --root /path/to/your/project --adapters generic,dsh
+
+# 校验、看项目卡
+python3 <Hub>/tools/pctx/pctx.py --hub <Hub> validate my-project
+python3 <Hub>/tools/pctx/pctx.py --hub <Hub> card my-project
+```
+
+也可以直接下载本仓库 Release 的 `AgentHub-Seed-<version>.zip` 并解压；它只包含 Seed core。`pctx` 的 Hub 解析顺序：`--hub` > 环境变量 `PCTX_HOME` > 脚本所在 Hub。
+
+## 常用使用说明
+
+### 项目包
+
+`pctx new <id> --root <repo>` 会从 `templates/project/` 创建项目包并调用适配器渲染。之后主要手动维护：
+
+- `project.yaml`：id、名称、根目录、文档目录、入口 skill、适配器；
+- `card.md`：给 Agent 的精简项目卡；
+- `docs/project/` 与 `docs/process/`：项目资料与调查/过程记录；
+- `skills/<entry>/SKILL.md`：项目入口 skill；
+- `evidence/`、`scenarios/`、`history/`：证据、可执行场景、历史记录；
+- `knowledge/`：候选与已验证经验。
+
+修改后可运行：
+
+```bash
+python3 <Hub>/tools/pctx/pctx.py --hub <Hub> validate my-project
+python3 <Hub>/tools/pctx/pctx.py --hub <Hub> doctor my-project
+python3 <Hub>/tools/pctx/pctx.py --hub <Hub> card my-project
+```
+
+### 经验层
+
+```text
+projects/<id>/knowledge/inbox/       candidate（线索，必须审阅）
+projects/<id>/knowledge/entries/     verified / stale / superseded 等
+```
+
+常用命令：
+
+```bash
+pctx remember my-project --title "..." --kind procedure --body "..."
+pctx recall my-project "关键词" --status verified
+pctx get my-project <id>
+pctx edit my-project <id> --title "..." --confidence high --body "..."
+pctx promote my-project <id>
+pctx reject my-project <id>
+pctx stale my-project <id>
+pctx merge my-project <target-id> <source-id>
+```
+
+- 写入 `remember` 默认是 **candidate**，不会自动成为已验证。
+- 自动召回默认只注入 verified；LLM curator 只生成 candidate。
+- DSH 插件“知识”页可以新增/编辑、让 AI 提建议、执行生命周期操作；AI 只填表单，保存前不落盘。
+- 每轮对话末尾可确认是否沉淀；会话策略与结果保存在 `DSH_HOME`，不写 Seed。
+
+更完整的字段、校验和状态规则见 [`specs/05-knowledge-layer.md`](specs/05-knowledge-layer.md)。
+
+### 适配器
+
+`adapters/` 定义不同 IDE 的入口方式；`pctx render` 会按项目配置写入薄入口（如 `AGENTS.md`、`.dsh/skills` 链接）。不要把项目资料复制到多个 IDE 专属目录；Hub 文件是唯一事实源。
+
+## Seed 手动维护说明
+
+日常维护大多数人只需要：
+
+1. **备份**：备份整个 Hub 目录，至少包括 `projects/`；不要只备份 Seed core。不要依赖 Seed Release 保存用户项目。
+2. **改项目**：优先改 `projects/<id>/` 的 `project.yaml`、`card.md`、文档、skills、knowledge；然后运行 `validate` / `doctor`。
+3. **审阅知识**：候选必须经过 `promote` 或 UI 审阅才成为 verified；不要直接手改状态绕过校验。
+4. **改通用能力**：`specs/`、`templates/`、`adapters/`、`tools/pctx/`、`skills/`、`hub.yaml`、`seed.json`、README、DEVELOPMENT 属于 Seed 核心。
+5. **发布前检查**：`git status` 必须没有 `projects/` 用户数据；确认 `seedVersion` 和 tag 匹配；`pctx capabilities` 与 `validate` 通过。
+6. **版本**：Seed 内容更新升 `seedVersion`；改变插件依赖的结构/命令才升 `contractVersion` 并同步插件支持范围；tag 不可移动。
+
+完整的逐步手动维护、目录约定、备份/恢复、模板/适配器修改和发布检查，见 [MAINTAINING.md](MAINTAINING.md)。需要了解设计决定、版本历史或要改 Seed 源码时，先读 [DEVELOPMENT.md](DEVELOPMENT.md)。
+
+## Seed 发布与版本
 
 - 官方仓库：<https://github.com/inner-purity/AgentHub-Seed>
-- 发布 tag：`seed-v<seedVersion>`（例：`seed-v0.6.2`）；推送 tag 后由 `.github/workflows/release.yml` 构建并创建 GitHub Release。
-- 本地构建：`py -3 tools/release/package_seed.py --check-tag seed-v0.6.2 --out dist`
-- Release 资产：`AgentHub-Seed-<version>.zip`、`seed-release.json`（含 `seedVersion` / `contractVersion` / `features` / `sha256` / `asset`）、`SHA256SUMS.txt`。
-- ZIP 只含 Seed core，不含 `projects/*` 用户数据、`dist/`、`.git/`；`project.yaml.root` 与用户项目数据保持本地。
-- 仓库根 `release-index.json` 是稳定的版本目录（`version` / `tag` / `contractVersion` / `features` / `asset` / `sha256` / `downloadUrl` / `sourceArchiveUrl`）；`.github/workflows/release.yml` 在发布后调用 `tools/release/update_release_index.py` 自动合并并提交到 `main`。插件优先读取该静态索引和 Release/tag 源码归档，GitHub REST API 仅作降级回退，避免匿名 API 配额影响版本选择。
-- 兼容性以 `seed.json` → `contractVersion` + `features` 为准，`seedVersion` 是发布/选择用的版本号。新插件兼容范围内的旧 Seed；新 Seed 在相同 contract 内保持旧插件可读（未知 features 应降级隐藏），破坏性变化必须升 `contractVersion`。
-- `tools/release/package_seed.py` 同样校验 tag 与 `seedVersion` 一致，并生成带 SHA256 的发布元数据。
+- Release tag：`seed-v<seedVersion>`；推送 tag 后 `.github/workflows/release.yml` 构建并发布。
+- 资产：`AgentHub-Seed-<version>.zip`、`seed-release.json`、`SHA256SUMS.txt`。
+- `release-index.json`：静态版本目录，由 workflow 调用 `tools/release/update_release_index.py` 在发布后更新并提交到 `main`。插件优先读它，GitHub API 只是回退。
+- `seed-release.json` 包含 `seedVersion`、`contractVersion`、`features`、`asset`、`sha256` 等；插件安装前会校验 SHA256 与 contract。
+- Release 资产只包含 Seed core；**不包含 `projects/`**。
+
+若要兼容新插件，查看 [dsh-agenthub Releases](https://github.com/inner-purity/dsh-agenthub/releases)；若改了契约，必须同时更新插件支持范围。
+
+## 相关链接
+
+- [dsh-agenthub 插件仓库](https://github.com/inner-purity/dsh-agenthub)
+- [dsh-agenthub 使用说明](https://github.com/inner-purity/dsh-agenthub/blob/main/README.md)
+- [dsh-agenthub 维护说明](https://github.com/inner-purity/dsh-agenthub/blob/main/MAINTAINING.md)
+- [Seed Releases](https://github.com/inner-purity/AgentHub-Seed/releases)
+- [手动维护说明](MAINTAINING.md)
+- [开发与版本手册](DEVELOPMENT.md)
+
+## License
+
+当前仓库尚未声明许可证；对外分发前请先确认并补充 `LICENSE`。

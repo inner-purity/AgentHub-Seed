@@ -25,7 +25,7 @@ py -3 $P review <project> <id>
 `status` 默认 `candidate`（写入 inbox）；用户明确纠正/已复验才用 `--status verified`（写入 entries）。
 kind：`procedure | pitfall | decision | requirement | suspected-risk`。
 
-**写之前先收敛**：一条经验回答一个主题；同一主题下的多个结论、步骤、边界、反例合并进同一条正文，不按子问题/轮次/文件拆条。标题目标 ≤40 个字符，不写项目前缀/日期/括号来源或子要点罗列；`triggers` 2-5 个短搜索词；`topics` 1-3 个高层领域标签且不重复 triggers；具体类名/命令/参数写正文。DSH 的会话总结、自动整理与 `agenthub_remember` 都按此规则约束。
+**写之前先收敛**：一条经验回答一个主题；同一主题下的多个结论、步骤、边界、反例合并进同一条正文，不按子问题/轮次/文件拆条。标题目标 ≤40 个字符，不写项目前缀/日期/括号来源或子要点罗列；`triggers` 2-5 个短搜索词；`topics` 1-3 个高层领域标签且不重复 triggers；具体类名/命令/参数写正文。DSH 的会话总结与自动整理都按此规则约束；Agent 不再有自行写知识的工具，统一由用户确认会话总结或页面人工编辑入库。
 
 规则见 Hub `specs/05-knowledge-layer.md`；candidate 只是提示，不是事实。不要把密钥/环境噪声写进来。
 默认 `visibility: shared`（在 Hub 共享关系里被直接邻居读取）；凭据、客户数据、仅本机有效的条目用 `private`。

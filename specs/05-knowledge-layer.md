@@ -5,7 +5,7 @@
 把会话里“踩过的坑 / 用户纠正 / 验证过的流程 / 需求结论”沉淀成**经验条目**，下次按需召回。
 与 `docs/` 的区别：`docs/` 是长文档（项目资料、过程记录）；`knowledge/` 是可被召回、可演进、带状态与出处的小条目。
 
-> v0.6 的沉淀主路径：DSH 会话末尾的 **“总结本次会话”**（人工触发、先预览后入库）→ Agent 自动整理（对账/合并/修正）→ 人工只处理“待复核”和冲突。旧的逐轮 curator 仅保留兼容。
+> v0.6 的沉淀唯一主路径：DSH 会话末尾的 **“总结本次会话”**（人工触发、先预览；点击“全部入库”即直接记为 verified、`verified_by=user`，不需要再到 AgentHub 页点“通过沉淀”）→ Agent 自动整理（只对账/合并/修正/关联，不另写一份总结）→ 人工只处理“待复核”和冲突。旧的逐轮 curator 与 Agent 自主写入工具均已退役；页面手工新增/编辑是唯一另一条人工入口。
 
 ## 目录
 
@@ -13,7 +13,7 @@
 projects/<id>/knowledge/
 ├─ README.md
 ├─ entries/        已生效条目（verified / stale / superseded）
-├─ inbox/          候选（candidate），来自 Agent / 总结 / 手工
+├─ inbox/          候选（candidate）——页面 AI 建议、人工创建或其它非会话总结入口；会话总结确认直接进 verified
 ├─ history/<id>/   每次内容修订前的旧版本：r<revision>-<timestamp>.md
 ├─ stats/          rejected.jsonl / reconcile.jsonl 等审计日志
 └─ cache/（实际在 projects/<id>/cache）curation-queue / reconcile-queue.json / reconcile-proposals.json
@@ -139,8 +139,8 @@ shares:
 
 1. 会话进行到某一点：用户点击会话末尾的 **“总结本次会话”**（首次总结到当前全部轮次；之后点击只总结游标后的新增轮次，附带上次摘要作背景；“重新总结全部”忽略游标）。
 2. 插件用 DSH 的会话记录（`sessionQuery.readSession`）组装对话：**每轮保留 human 文本 + 该轮最后一条 assistant 文本**；长会话先分块压缩；用当前会话 provider/model 先归纳主题，再提炼主题级经验点（默认 1 条，硬上限 `sessionSummaryMaxPoints=3`；标题/triggers/topics 遵守上面的收敛约定；带 kind/正文/confidence/visibility/轮次区间）。
-3. 结果只在 host 内存作为**预览**存在（不写盘）；用户可勾选/编辑后“全部入库”。确认后每条用 `remember --status candidate --topics --visibility --source session:<sid>#tA-tB --source auto:session-summary` 写入 inbox，并更新会话游标。
-4. 写入的候选进入 `cache/reconcile-queue.json`，异步触发整理 Agent。整理时读取候选 + `recall --include-shared` 得到相关旧条目；模型输出关系与结构化 ops：`update` / `supersede` / `stale` / `link` / `conflict` / `propose`；一个候选可影响多条旧条目。
+3. 结果只在 host 内存作为**预览**存在（不写盘）；用户可勾选/编辑后点击“全部入库”——这就是用户的最终采纳。确认后每条 `remember --status candidate --topics --visibility --source session:<sid>#tA-tB --source auto:session-summary` 后**立即 `promote --by user`** → 写入 entries 为 verified（`verified_by=user`），不需要用户再到 AgentHub 页点“通过沉淀”，并更新会话游标。确认之前不写任何知识文件。
+4. 写入的已验证条目进入 `cache/reconcile-queue.json`，异步触发整理 Agent。整理时读取这些条目 + `recall --include-shared` 得到相关旧条目；模型输出关系与结构化 ops：`update` / `supersede` / `stale` / `link` / `conflict` / `propose`；一个条目可影响多条旧条目。整理只对账，不再做一次独立的会话总结或新建第二份知识。
 5. `update` 只能落在当前项目拥有的条目上；verified 被改时经 `--by ai` 保留历史、递增 revision、置 needs_review；候选被并入旧条目时 `supersede` 候选指向旧条目；冲突保留双方标 conflict；其他项目条目只能 `propose`。
 6. 每次整理写 `knowledge/stats/reconcile.jsonl`（触发候选、关系、ops、applied、errors、模型路由）。队列成功处理后才移除；模型失败保留队列；只有本次有进展才自动继续下一批，避免失败风暴。
 7. 触发：会话总结确认后异步（默认 6 秒）；Settings 的“立即整理”；用户配置的定时整理（6/12/24/168 小时，默认关闭；DSH 运行期间生效，下次启动补跑）；`/agenthub organize`。

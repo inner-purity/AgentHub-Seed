@@ -124,7 +124,7 @@ flowchart TB
    - **切换到已有 Seed**：绑定一个已有本地 Seed 目录；
    - **安装新 Seed（GitHub Releases）**：从本仓库 Release 安装到新的 Hub 目录，并可选复制旧 Hub 的 `projects/`。
 3. 在 DSH 的侧栏选择工作区；插件会按项目配置解析项目。首次使用也可在“项目绑定”里手动指定。
-4. 之后就可以在对话中使用上下文/召回。在会话最新一轮下方点击 **“总结本次会话”**，先看可编辑预览，再一键把经验点入库为候选；整理 Agent 会自动对账合并/修正，verified 被改时标“待复核”。
+4. 之后就可以在对话中使用上下文/召回。在会话最新一轮下方点击 **“总结本次会话”**，先看可编辑预览，再点“全部入库”——这些经验点会直接记为 **已验证**（`verified_by=user`，不需要再到 AgentHub 页点“通过沉淀”）；后台整理 Agent 只对账合并/关联/修正，verified 被改时标“待复核”。
 5. 在 AgentHub 页面审阅知识；在“设置 → 跨项目知识共享”用勾选矩阵配置哪些项目互为共享邻居（Hub 根 `sharing.yaml`；对称、不可传递、本项目优先）。
 
 插件会自动优先使用 DSH 自带的 Python runtime；不用单独安装 `tar`/`unzip`。完整说明见 [dsh-agenthub README](https://github.com/inner-purity/dsh-agenthub/blob/main/README.md)。
@@ -202,8 +202,8 @@ pctx migrate-knowledge [project]            # 给旧条目回填 origin/visibili
 - 写入 `remember` 默认是 **candidate**，不会自动成为已验证。
 - 自动召回默认只注入 verified；DSH 插件会按 Hub 共享关系（`sharing.yaml`）附带读取直接邻居的 `shared` 条目，**本项目优先**，邻居仅供参照，`private` 永不出项目。关系对称且不可传递。
 - `pctx edit --by ai` 修改 verified 条目时：旧版进 `history/<id>/`、`revision` 递增、`needs_review: true`。其他项目拥有的条目不能被直接修改，只能由 Agent 投递修订提案给属主项目。
-- DSH 插件 v0.6 的沉淀主路径是会话末尾的 **“总结本次会话”** 按钮：由 DSH 当前模型总结到当前为止的全部轮次，先预览再一键入库；确认后自动整理。旧的逐轮询问已退役（旧的显式 `auto` 策略仍兼容）。
-- **经验条目要少而精**：会话总结先归纳主题，默认把同一主题合并成 1 条（默认硬上限 3 条）；标题 ≤40 个字符（不写项目前缀/日期/子要点），`triggers` 2-5 个短搜索词，`topics` 1-3 个高层领域标签且不与 triggers 重复；命令、类名、参数等细节放在正文。DSH 插件对模型输出及 `agenthub_remember`、自动整理做确定性归一化兜底。
+- DSH 插件 v0.6 的沉淀唯一自动路径是会话末尾的 **“总结本次会话”** 按钮：由 DSH 当前模型总结到当前为止的全部轮次，先预览；点击“全部入库”即直接成为 **已验证**经验（相当于用户确认通过），不需要再到 AgentHub 页点“通过沉淀”。旧的逐轮询问、后台 curator 自动沉淀与 Agent 自主写入工具（`agenthub_remember` / `agenthub_curate`）均已退役；确认后自动整理只做对账，不再单独生成第二份知识。
+- **经验条目要少而精**：会话总结先归纳主题，默认把同一主题合并成 1 条（默认硬上限 3 条）；标题 ≤40 个字符（不写项目前缀/日期/子要点），`triggers` 2-5 个短搜索词，`topics` 1-3 个高层领域标签且不与 triggers 重复；命令、类名、参数等细节放在正文。DSH 插件对模型输出及自动整理做确定性归一化兜底。
 - DSH 插件“知识”页可以新增/编辑、让 AI 提建议、执行生命周期操作；AI 只填表单，保存前不落盘。
 
 更完整的字段、校验和状态规则见 [`specs/05-knowledge-layer.md`](specs/05-knowledge-layer.md)。

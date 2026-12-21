@@ -93,17 +93,17 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 
 ### 3.3 DSH 插件 `dsh-agenthub`
 源码：用户安装目录中的 `dsh-agenthub`（本文档不写个人路径）；包名 `@local/dsh-agenthub`。
-- 项目上下文注入（`agent/created`）、5 个工具（`agenthub_context / recall / remember / bootstrap / curate`）、`/agenthub` 命令。
+- 项目上下文注入（`agent/created`）、3 个注册工具（`agenthub_context / recall / bootstrap`）、`/agenthub` 命令。`agenthub_remember` / `agenthub_curate` 已退役，不再注册（`installTools` 通过 `RETIRED_TOOL_NAMES` 过滤，定义仅留测试）。
 - 自动召回（`agent/pre-step`）：英文 token + 中文 bigram query → `pctx recall --status verified --min-score autoRecallMinScore`（默认 4）→ 仅注入 verified 命中；candidate 仅显式工具可见。按 message id 去重。
-- 自动沉淀（`agent/turn-stopping`）：只把非琐碎顶层轮次写 `cache/curation-queue/<timestamp>.json`（保存 session/ids/user/assistant + 当轮 provider/model）；约 8s 后用 `ctx.llm.stream`（当前或入队时 provider/model）跑 LLM curator；严格 JSON，≤2 条，仅 `candidate`，经 `pctx remember`（默认查重）；成功后删队列文件，失败保留；`/agenthub curate` 与 `agenthub_curate` 工具可立即消费。
+- 旧版自动沉淀（`agent/turn-stopping` + curator）：**已整体退役**。`apply()` 不再调用 `installAutoCapture`，`agenthub_remember`/`agenthub_curate` 不注册；即使旧会话还存 `policy: auto` 也不会自动写。唯一自动写入入口是用户确认的会话总结；详见 3.5。
 - Client 侧栏 AgentHub 页面 + **知识审阅**面板：候选显示 status/confidence/kind/body/source；可提升 verified / 拒绝 / 并入所选；已验证列表可标 stale。
 - **v0.5 Hub 绑定与 Seed 初始化**：绑定文件 `%DSH_HOME%/agenthub.json`（优先级 env > 文件 > row 默认；默认 `~/Documents/AgentHub`）；AgentHub 页面“Hub 位置与 Seed”（版本/契约/绑定来源/seedSources）；本地已有 Seed 直接绑定；远程 ZIP（GitHub/Gitee/自定义 URL）下载→解压→校验→初始化到空目录→绑定；不覆盖非空目录。
 - 配置：`hubPath`、`pctxPath`、`python`、`autoRecall*`、`autoCapture`、`curator*`、`client`、`seedSources` 等。
 
 ### 3.4 验证基线（通用）
 - 对临时 Hub 做 `pctx` 生命周期自测（promote / duplicate / merge / stale / reject）通过。
-- 插件 mock 覆盖：审阅路由、verified-only 召回、只入队、LLM curator 写入；v0.5 额外覆盖绑定文件优先于 config、legacy、未来 contract 拒绝、本地 HTTP ZIP 初始化、非空目录拒绝。
-- 真实 DSH 页面可显示 Hub 位置/Seed 版本/契约/插件版本；重载后自动召回仍只注入 verified；真实 `agenthub_curate` 可处理队列并只生成 candidate。
+- 插件 mock 覆盖：审阅路由、verified-only 召回、旧版队列/curator 内部逻辑（历史兼容）、v0.5 额外覆盖绑定文件优先于 config、legacy、未来 contract 拒绝、本地 HTTP ZIP 初始化、非空目录拒绝；确认会话总结后直接 promote 为 verified。
+- 真实 DSH 页面可显示 Hub 位置/Seed 版本/契约/插件版本；重载后自动召回仍只注入 verified；DSH 工具面不再有 agenthub_remember/agenthub_curate。
 - `pctx validate/doctor <project-id>`：一般只应剩项目自己的 warning（例如未验证的 build 命令）。
 
 ---
@@ -119,9 +119,9 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
    - Host 通过 DSH `sessionQuery.readSession(sessionId)` 读取 `session` header（cwd）与 `events`：`turn/start`、`user/message`（只取 `source.kind === 'user'`）、`assistant/message`。**每轮只保留最后一条 assistant 文本**（中间工具往返不入上下文），user 2600 / assistant 5200 字截断；按 turn 号组装成 `### 第 N 轮` 文本。长会话先用分块摘要压缩（约 14k 字/块，单轮最多 16 块、2 轮）。
    - 模型路由：live agent 的 `requestContext` → 事件的 `request/context` 或 `request/header` → `lastModelRoute`；统一走 `callModelText`。
    - 输出严格 JSON：`summary` + `entries[{title,kind,body,triggers,topics,confidence,visibility,turns}]`。**v0.6.1 收敛**：先归纳主题，默认只输出 1 条主题级经验（同一主题的多个结论/步骤/边界/反例合并进同一条正文），默认上限 `sessionSummaryMaxPoints=3`；只有互不相关的多个主题才拆分。简单问答返回空。标题 ≤40 字符、去项目前缀/日期/括号来源/子要点罗列；triggers 2-5 个短搜索词，topics 1-3 个高层标签，两者不重复；具体类名/命令/参数写进正文。
-   - 预览存在 host 内存 `sessionSummaryDrafts`（按 token + sessionId 校验），可勾选、编辑、改可见性；确认后逐条 `pctx remember --status candidate --topics --visibility --origin --allow-duplicate --source session:<sid>#tA-tB --source auto:session-summary`。未确认不写盘。
+   - 预览存在 host 内存 `sessionSummaryDrafts`（按 token + sessionId 校验），可勾选、编辑、改可见性；确认“全部入库”后逐条 `pctx remember --status candidate --topics --visibility --origin --allow-duplicate --source session:<sid>#tA-tB --source auto:session-summary` 并**立即 `pctx promote --by user` → verified（verified_by=user）**，不再回到待审候选让用户点第二次“通过沉淀”。未确认不写盘。
    - 每个会话游标在 `%DSH_HOME%/agenthub-sessions.json` 的 `sessions[<id>].summary = {lastSeq,lastTurn,entryIds,summaryText,updatedAt,mode}`。默认增量；首次或“重新总结全部”为全量。`pendingNew` 由会话最后的 seq 与 `lastSeq` 比较。
-   - 旧的逐轮 `ask` 卡片退役；`agent/turn-stopping` 默认 off，仅显式 `policy: auto` 的旧会话继续走旧 `curation-queue` / curator。
+   - 旧的逐轮 `ask` 卡片、`agent/turn-stopping` 自动沉淀与旧 curator 均已退役；`apply()` 不再安装 `installAutoCapture`，`agenthub_remember`/`agenthub_curate` 也不再注册。
    - 迁移：已有条目的 `origin`/`visibility`/`revision`/`topics` 用 `pctx migrate-knowledge` 回填；topics 由 Agent 按内容批量赋值；旧版归档到 `knowledge/history/`。
    - **v0.6.1 质量兜底**（用户反馈一次总结冒出 5-6 条、标题长、标签杂之后加）：`compactAiTitle`（去项目前缀、去日期/来源括号、冒号前主句优先、48 字符硬上限）与 `normalizeAiTags`（topics 小写去重≤3；triggers 去项目名、去与 topics 重复、去大小写/空格-连字符变体近重复、≤5）。用于 summary、整理器 update/propose 的 title/triggers/topics，以及 `agenthub_remember` 工具写库前。`sessionSummaryMaxPoints` 默认从 6 调到 3；project prompt 也加入知识风格约束。手动 UI 新建/编辑不强制截断。
 
@@ -146,7 +146,7 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 
 1. **文件优先、项目无关、IDE 无关**：Hub 是唯一核心；插件只是薄适配；任何 Agent 都能读这些文件。
 2. **知识必须有状态**：candidate 只是线索，不能作为自动化依据；只有 verified 可直接遵循。自动召回只注入 verified 且过阈值；candidate 留审阅。
-3. **不自动直写候选**：turn-stopping 只入队；LLM curator 只产出 candidate，不能写 verified；噪声宁可不写。
+3. **单一沉淀线，确认即采纳（2026-12-21 修订）**：唯一自动写入入口是用户确认的会话总结（“全部入库”即 `remember → promote --by user → verified`，不再需要在 AgentHub 页点第二次）；旧 turn-stopping/curator 与 Agent 自主写入工具（`agenthub_remember`/`agenthub_curate`）退役；后台整理只对账（合并/修订/关联/提案），不生成第二份总结。候选仍只能来自页面/人工等非总结入口。
 4. **查重双条件**：先只看标题相似会误杀；现在要求 body 证据（body≥0.88 或 title≥0.80 且 body≥0.55 或 title≥0.95 且 body≥0.45）。
 5. **不内置 Seed**：Seed 从 GitHub/Gitee/本地源获取，插件包只带代码。Seed 必须声明版本；升级要保留用户数据并兼容旧 Seed。
 6. **插件不按文件布局硬编码**：用 `contractVersion` + `pctx capabilities --json` 协商能力；未知/过新拒绝解析并提示升级。
@@ -165,6 +165,7 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 ### 未发布变更（待发布）
 
 - 2026-12-21 · 文档：新增「发布授权规则」——日常改代码/文档不等于发布，不自行升版本号、打 tag、push 或创建 Release；等用户明确要求发布后再走发布流程（Seed DEVELOPMENT / AGENTS / MAINTAINING / README / skills / specs，插件 MAINTAINING 与 project prompt 同步）。
+- 2026-12-21 · 修复“确认后还要再审 + 两条沉淀线”：会话总结“全部入库”由写 candidate 改为 `remember` 后立即 `promote --by user` → **verified（verified_by=user）**，无需再到 AgentHub 页点“通过沉淀”；`agenthub_remember` / `agenthub_curate` 不再注册，旧逐轮 `installAutoCapture`/curator 不再安装；project prompt 禁止 Agent 自主写知识；会话总结是唯一自动写入链路，后台整理仅对账。插件 README/MAINTAINING、Seed specs 05/06、README、模板知识 README 同步。**未发布**（版本仍 0.7.1 / 0.6.1）。
 
 | 日期 | Seed | 插件 | 主要变化 |
 |---|---|---|---|

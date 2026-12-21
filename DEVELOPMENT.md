@@ -1,8 +1,9 @@
 # AgentHub Seed · Agent 开发与维护手册
 
 > **给下一位 Agent / 开发者：先读这份文档，再改 AgentHub Seed 或 `dsh-agenthub` 插件。**
-> 每次改动 Seed 核心（`tools/pctx`、`templates/`、`specs/`、`adapters/`、`seed.json`、`README.md`、`MAINTAINING.md`、本文件、Hub 级 skills）或插件后，必须回到这里更新「当前状态」「设计决定」「版本记录」「优化待办」。
-> 不要删除历史记录；版本是追加式的。若改了插件依赖的结构或命令，还要同步 `seed.json` 的 `contractVersion` 与插件支持范围。
+> 每次改动 Seed 核心（`tools/pctx`、`templates/`、`specs/`、`adapters/`、`seed.json`、`README.md`、`MAINTAINING.md`、本文件、Hub 级 skills）或插件后，更新受影响的「当前状态」「设计决定」「优化待办」，并把改动摘要记入「未发布变更」。
+> **发布授权（用户要求，2026-12-21）：改完 ≠ 发布。** 不要自行升版本号、打 tag、push main、创建 GitHub Release 或更新 release-index；只有用户明确要求发布时才按 §7「发布授权规则」操作。
+> 不要删除历史记录；版本是追加式的。发布时才把「未发布变更」移入「版本记录」并升版本；若改动了插件依赖的结构或命令契约，再同步 `contractVersion` 与插件支持范围。
 
 **文档分工：** [README.md](README.md) 是 GitHub 公开介绍与使用；[MAINTAINING.md](MAINTAINING.md) 是 Hub 维护者的手动维护指南；本文件是 Agent / 开发者的完整设计、版本历史与维护规则。
 
@@ -159,6 +160,12 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 
 ## 5. 版本记录
 
+> **发布授权（2026-12-21）：** 平时的研发改动记在「未发布变更」，不要升版本号；只有用户明确要求发布时，才整理成下面的一行并执行发布流程。
+
+### 未发布变更（待发布）
+
+- 2026-12-21 · 文档：新增「发布授权规则」——日常改代码/文档不等于发布，不自行升版本号、打 tag、push 或创建 Release；等用户明确要求发布后再走发布流程（Seed DEVELOPMENT / AGENTS / MAINTAINING / README / skills / specs，插件 MAINTAINING 与 project prompt 同步）。
+
 | 日期 | Seed | 插件 | 主要变化 |
 |---|---|---|---|
 | 2026-12-15 | 早期核心（未单独 tag） | — | pctx 基础：list/show/resolve/card/search/validate/doctor/render/new；项目包模板 + adapters |
@@ -215,13 +222,21 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 ### 改 `pctx` / Seed 结构时
 - 在 `<Hub>/tools/pctx/pctx.py` 改代码；改完 `py -3 -m py_compile`，用**临时 Hub**测试新增命令（不要污染任何项目 knowledge）；再跑 `pctx validate/doctor`。
 - 新命令/参数/校验写进 `specs/02-pctx-cli.md`；知识模型写 `specs/05-knowledge-layer.md`；插件接口写 `specs/06-dsh-plugin.md`。
-- 新增插件依赖的变更时：
-  - 升 `seed.json` 的 `seedVersion`；
-  - 若改变插件接口/文件布局/命令契约，升 `contractVersion` 并同步调整插件 `SUPPORTED_CONTRACT`、`minPluginVersion`；
-  - 若只是内容/文档更新，升 `seedVersion` 即可。
-- 更新本文件第 3、4、5 节；历史不要删，只追加版本行。
-- 发版前：确认 `pctx capabilities --json` 输出与 `seed.json` 一致；验证压缩包根目录能识别 `seed.json`/`hub.yaml`；确认 `projects/` 不在发布包里，grep 不含个人路径/项目信息。
+- **开发期间不要改版本号**：把改了什么、影响哪些能力/契约写入「未发布变更」。
+- **只有用户明确要求发布时才升版本**（按下面「发布授权规则」执行）：
+  - 内容/文档/模板更新 → 升 `seed.json` 的 `seedVersion`；
+  - 若改变插件接口/文件布局/命令契约 → 升 `contractVersion` 并同步调整插件 `SUPPORTED_CONTRACT`、`minPluginVersion`。
+- 更新本文件第 3、4 节（现状/设计）与待办；不要删除历史。版本记录只在发布时追加一行。
+- 发版前（用户已要求发布后）：确认 `pctx capabilities --json` 输出与 `seed.json` 一致；验证压缩包根目录能识别 `seed.json`/`hub.yaml`；确认 `projects/` 不在发布包里，grep 不含个人路径/项目信息。
 - 不要在通用文件里写死本机/个人路径。需要默认值就用 `os.homedir()` 等常规路径推导，或由用户选择/绑定。
+
+### 发布授权规则（用户指令，2026-12-21）
+
+- **改完代码/文档 ≠ 发布。** 默认只做：改代码 → 本地验证 → 可选本地 commit → 汇报「已改动并验证，未发布」。
+- **未获用户明确发布要求时，禁止**：修改 `seed.json.seedVersion` / `pctxVersion` / `minPluginVersion` / `contractVersion`、插件 `package.json.version` / `PLUGIN_VERSION`、追加版本记录、打 tag、push `main` 或 tag、触发 GitHub Release / `release-index.json` 更新，或把未发布版本安装/宣称为已发布。
+- “优化 / 修复 / 继续 / 开始”不是发布授权。只有用户说出“发布 / 发版 / 推送 / Release”或等价明确指令，才进入发布流程；如认为需要发布，先询问用户。
+- 用户要求发布时：先确认发布范围 → 在 `DEVELOPMENT.md` 把「未发布变更」整理为新的版本记录行并升版本号（Seed `seedVersion`，必要时 `contractVersion`/`minPluginVersion`；插件 `package.json.version` 与 `PLUGIN_VERSION`）→ 同步 README/specs → 跑测试与打包 → 本地 commit → annotated tag → push main + tag → 等 Actions 成功 → 核对 Release 资产/`seed-release.json`/`plugin-release.json`/`release-index.json`。
+- 插件侧同样适用：详见插件 `MAINTAINING.md` §6；只有用户明确要求发布时才 bump/tag/push/Release。
 
 ### 发布 GitHub Release（Seed / 插件）
 
@@ -238,11 +253,12 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 - 改 `index.js` / `client.js` 后 `node --check`，mock（临时 Hub + 伪 ctx/LLM）覆盖新增路由/工具/队列/curator；真实 UI 验证关键流程（hot reload 用 plugin_manager `set_bundle @local/dsh-agenthub enabled:true`；如 `set_plugin include:dsh-agenthub` 报 unaddressable，用 set_bundle）。
 - 不要把 Seed 拷贝进插件包；源 URL 列表在插件配置/向导中；保留本地已有 Seed 入口。
 - 绑定变化后注意 `config.hubPath`/`pctxPath` 是运行时共享对象；切换后清 curator timer/锁，刷新 `state`。
-- JSON/YAML 文件保持无 BOM；版本号同时更新 `package.json`、README 和本文件。
+- JSON/YAML 文件保持无 BOM；版本号（`package.json`、`PLUGIN_VERSION`、README/本文件）属于**发布动作**，只在用户明确要求发布时才同步更新；平时改动记「未发布变更」。
 - **通用文档/插件中禁止写个人路径、用户名、项目名；示例用占位符。**
 
 ### 让每个 Agent 都维护这份文档
-- **硬性规则：任何优化 Seed 的 Agent，在结束前必须更新本文件的「版本记录」**（加一行：日期 / seedVersion / 插件版本 / 改了什么 / 验证什么），并更新受影响的「当前状态 / 设计决定 / 优化待办」。
+- **硬性规则：任何优化 Seed 的 Agent，在结束前必须更新受影响的「当前状态 / 设计决定 / 优化待办」，并把改动摘要记入「未发布变更」。** 不要自行更新版本号、版本记录行或发布。
+- 只有用户明确要求发布时，才把「未发布变更」移入「版本记录」加一行（日期 / seedVersion / 插件版本 / 改了什么 / 验证什么），并执行发布流程。
 - 如果只改某个项目的数据，不必改 Seed 版本；若涉及 Seed 规则，再改本文件。
 - Hub 根 `AGENTS.md`、`pctx` 渲染的 AGENTS.md managed block、项目入口 skill 模板、bootstrap skill、插件系统 prompt 都保留指向本文件的提示。
 - 提交前自查：本文件是否反映“现在是什么、为什么、改过什么、下一步”？通用文件是否不含个人/项目信息？

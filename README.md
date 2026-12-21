@@ -222,11 +222,13 @@ pctx migrate-knowledge [project]            # 给旧条目回填 origin/visibili
 4. **共享关系**：`sharing.yaml` 属于 Hub 用户数据，可手改也可用 Settings / `pctx sharing --link`。只写对称的项目对；不要把它提交到 Seed 仓库或带进 Release。
 4. **改通用能力**：`specs/`、`templates/`、`adapters/`、`tools/pctx/`、`skills/`、`hub.yaml`、`seed.json`、README、DEVELOPMENT 属于 Seed 核心。
 5. **发布前检查**：`git status` 必须没有 `projects/` 用户数据；确认 `seedVersion` 和 tag 匹配；`pctx capabilities` 与 `validate` 通过。
-6. **版本**：Seed 内容更新升 `seedVersion`；改变插件依赖的结构/命令才升 `contractVersion` 并同步插件支持范围；tag 不可移动。
+6. **版本与发布授权**：**平时开发改动不要自动升版本或发布**；改完只做验证并把摘要记入 `DEVELOPMENT.md`「未发布变更」。只有用户明确要求发布时才升 `seedVersion`（改变插件依赖的结构/命令才升 `contractVersion` 并同步插件支持范围），并按发布流程打 tag；tag 不可移动。
 
 完整的逐步手动维护、目录约定、备份/恢复、模板/适配器修改和发布检查，见 [MAINTAINING.md](MAINTAINING.md)。需要了解设计决定、版本历史或要改 Seed 源码时，先读 [DEVELOPMENT.md](DEVELOPMENT.md)。
 
 ## Seed 发布与版本
+
+> **发布授权：** 日常改动（改代码/文档/模板、修 bug、加功能）不等于发布；**只有用户明确要求发布时**才升版本号、打 tag、推送并创建 Release。开发期间的改动摘要记在 `DEVELOPMENT.md` 的「未发布变更」。
 
 - 官方仓库：<https://github.com/inner-purity/AgentHub-Seed>
 - Release tag：`seed-v<seedVersion>`；推送 tag 后 `.github/workflows/release.yml` 构建并发布。

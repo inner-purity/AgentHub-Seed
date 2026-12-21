@@ -39,4 +39,4 @@ description: {{project_name}} 项目总入口。进入该项目仓库或处理�
 - 新调查 / 方案 → `docs/process/`；正式项目资料 → `docs/project/`；待审稿 → `docs/inbox/`。
 - 重要事实变化后更新 `card.md`，再运行 `pctx validate {{project_id}}`。
 - 不要直接改 `.dsh/skills` 链接（它指向 Hub 的 `skills/`）。
-- **若要修改的是 Hub/Seed 本身**（`tools/pctx`、`templates/`、`specs/`、适配器或插件，而不是本项目），先读 `{{hub_path}}/DEVELOPMENT.md`，结束前必须更新其中的「版本记录」与受影响章节；普通项目代码/知识改动不需要改 Seed 版本。
+- **若要修改的是 Hub/Seed 本身**（`tools/pctx`、`templates/`、`specs/`、适配器或插件，而不是本项目），先读 `{{hub_path}}/DEVELOPMENT.md`，结束前更新受影响的章节并把改动记入「未发布变更」；**不要自行升版本、打 tag、push 或发布**，只有用户明确要求发布时才走发布流程。普通项目代码/知识改动不需要改 Seed 版本。

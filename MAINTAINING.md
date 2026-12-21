@@ -152,16 +152,18 @@ Seed 没有原地升级/自动迁移命令：升级时使用新的版本目录�
 
 ## 7. 版本和发布（Seed 维护者）
 
-### 什么时候升版本
+> **发布授权（用户要求，2026-12-21）：只有用户明确要求发布时才执行本节。** 日常修 bug、加功能、改文档或改模板后，只做本地修改与验证，并把改动记在 `DEVELOPMENT.md`「未发布变更」；**不要自行升 `seedVersion`、打 tag、push main 或创建 GitHub Release**。用户说“优化 / 修复 / 继续”不是发布授权；只有“发布 / 发版 / 推送 / Release”等明确要求才可执行下面的步骤。
+
+### 什么时候升版本（仅在用户要求发布后）
 
 - **`seedVersion`**：Seed 内容/文档/模板/通用能力有可见更新；
 - **`contractVersion`**：改变了插件依赖的文件结构、命令或数据格式；
 - **`minPluginVersion`**：依赖了只有较新插件才支持的能力时同步；
-- 同步更新 `DEVELOPMENT.md` 的版本记录与相关章节。
+- 发布时把 `DEVELOPMENT.md` 的「未发布变更」整理为版本记录行，并同步相关章节；日常改动不要升版本。
 
-### 发布步骤
+### 发布步骤（先确认用户已明确要求发布）
 
-1. 更新 `seed.json.seedVersion`（需要时更新 `contractVersion`、`minPluginVersion`、`features`）、README/DEVELOPMENT 等文档。
+1. 更新 `seed.json.seedVersion`（需要时更新 `contractVersion`、`minPluginVersion`、`features`）、README/DEVELOPMENT 等文档，并把「未发布变更」移入版本记录。
 2. 确认 `git status` 不包含 `projects/` 用户数据；检查没有个人路径/账号。
 3. 用与版本匹配的 tag 构建并校验：
 

@@ -15,7 +15,7 @@ Hub 位置由用户选择（或通过绑定/初始化向导设置）；DSH 插�
 ├─ hub.yaml                      Hub 配置
 ├─ sharing.yaml                  （用户数据，可选）Hub 级项目共享关系：对称、不可传递
 ├─ seed.json                     Seed 发布清单（seedVersion / contractVersion / features）
-├─ DEVELOPMENT.md                Agent 开发与维护手册（改 Seed 必读、必更新版本记录）
+├─ DEVELOPMENT.md                Agent 开发与维护手册（改 Seed 必读；日常记「未发布变更」，发布须用户明确授权）
 ├─ README.md
 ├─ specs/                        契约（本目录）
 ├─ adapters/<adapter-id>.yaml    IDE 适配器定义

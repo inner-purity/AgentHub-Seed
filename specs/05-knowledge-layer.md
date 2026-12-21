@@ -127,10 +127,18 @@ shares:
 - **写权限**：条目只有属主项目能直接改（edit/supersede/stale/link/conflict）。其他项目只能投递修订提案：插件把提案写入属主项目的 `cache/reconcile-proposals.json`，由属主项目的整理流程按自己的规则应用（同样保留 history、verified 标 needs_review）。提案来源记 `from:<project>:<entryId>`。
 - **桥接泄漏约束**：跨项目阅读不会自动产生跨项目复制。若未来允许综合多个项目的内容生成新条目，其可见范围取所有来源可见范围的交集（否则保持 private），除非用户显式放行。
 
+## 条目粒度与命名约定（v0.6.1 起，写入/整理必须遵守）
+
+- **主题级、少而精**：一条经验回答一个主题；同一主题下的多个结论、步骤、边界、反例和证据合并进同一条正文，不按子问题、轮次、文件/类名、参数或证据点拆条目。一个会话总结默认只产出 **1 条**主题级经验，默认上限 `sessionSummaryMaxPoints = 3`；只有互不相关的多个主题才拆分。
+- **短标题**：目标 ≤40 个字符（中英混排按字符计），概括主题或核心结论。不写项目名/项目前缀、日期、版本号、括号来源说明（如“静态代码”“实测”）或子要点罗列；具体类名、命令、参数、路径写在正文。示例：`Foreline 前级压力误报的成因与处理`（好）而非 `E187 Foreline 监控实现与 ImproveForelineVlave 改动审查要点（静态代码）`（坏）。
+- **少量规范标签**：`triggers` 2-5 个短搜索词，只放未来用户最可能搜索的词；不放项目名（由 `origin` 记录）、长类名/方法名/参数名、整句或近义重复；同一概念只留最常用写法。`topics` 1-3 个稳定的高层领域标签（小写英文或中文，如 `pump`、`vacuum`、`wpf-uia`、`alarm`）。`triggers` 不重复 `topics` 中的词。
+- **谁负责**：DSH 插件在 prompt 中约束模型；`normalizeSummaryPoint` / `cleanReconcileFields` 再做确定性兜底（`compactAiTitle` 去项目前缀、去日期/来源括号、冒号前主句优先、48 字符硬上限；`normalizeAiTags` topics 小写去重≤3；triggers 去项目名、去与 topics 重复、去大小写/空格-连字符变体近重复、≤5）。`agenthub_remember` 工具在写库前应用同一组 helper。手动在 UI 新建/编辑时不强制截断，但建议遵守同一风格。
+- 这些约定是检索效率的一部分：条目越具体、标题越长、标签越杂，召回时越难命中同一主题；宁可将细节收进同一条经验正文。
+
 ## 工作流程（v0.6：会话级总结 + 自动整理）
 
 1. 会话进行到某一点：用户点击会话末尾的 **“总结本次会话”**（首次总结到当前全部轮次；之后点击只总结游标后的新增轮次，附带上次摘要作背景；“重新总结全部”忽略游标）。
-2. 插件用 DSH 的会话记录（`sessionQuery.readSession`）组装对话：**每轮保留 human 文本 + 该轮最后一条 assistant 文本**；长会话先分块压缩；用当前会话 provider/model 提炼若干经验点（标题/kind/正文/triggers/topics/confidence/visibility/轮次区间）。
+2. 插件用 DSH 的会话记录（`sessionQuery.readSession`）组装对话：**每轮保留 human 文本 + 该轮最后一条 assistant 文本**；长会话先分块压缩；用当前会话 provider/model 先归纳主题，再提炼主题级经验点（默认 1 条，硬上限 `sessionSummaryMaxPoints=3`；标题/triggers/topics 遵守上面的收敛约定；带 kind/正文/confidence/visibility/轮次区间）。
 3. 结果只在 host 内存作为**预览**存在（不写盘）；用户可勾选/编辑后“全部入库”。确认后每条用 `remember --status candidate --topics --visibility --source session:<sid>#tA-tB --source auto:session-summary` 写入 inbox，并更新会话游标。
 4. 写入的候选进入 `cache/reconcile-queue.json`，异步触发整理 Agent。整理时读取候选 + `recall --include-shared` 得到相关旧条目；模型输出关系与结构化 ops：`update` / `supersede` / `stale` / `link` / `conflict` / `propose`；一个候选可影响多条旧条目。
 5. `update` 只能落在当前项目拥有的条目上；verified 被改时经 `--by ai` 保留历史、递增 revision、置 needs_review；候选被并入旧条目时 `supersede` 候选指向旧条目；冲突保留双方标 conflict；其他项目条目只能 `propose`。

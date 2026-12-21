@@ -6,7 +6,7 @@
 
 **文档分工：** [README.md](README.md) 是 GitHub 公开介绍与使用；[MAINTAINING.md](MAINTAINING.md) 是 Hub 维护者的手动维护指南；本文件是 Agent / 开发者的完整设计、版本历史与维护规则。
 
-最后更新：2026-12-21 · 当前 Seed `0.7.0` · `contractVersion 2` · pctx `0.6.0` · 插件 `0.6.0`。
+最后更新：2026-12-21 · 当前 Seed `0.7.1` · `contractVersion 2` · pctx `0.6.0` · 插件 `0.6.1`。
 
 ---
 
@@ -117,11 +117,12 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
    - DSH 插件在会话最新一轮下方的 `conversation.chat.turnTail` 槽位提供“AgentHub 会话经验”卡片（`SessionSummaryTail` → slot id `agenthub-session-summary`）：总结本次会话 / 总结新增对话 / 重新总结全部。
    - Host 通过 DSH `sessionQuery.readSession(sessionId)` 读取 `session` header（cwd）与 `events`：`turn/start`、`user/message`（只取 `source.kind === 'user'`）、`assistant/message`。**每轮只保留最后一条 assistant 文本**（中间工具往返不入上下文），user 2600 / assistant 5200 字截断；按 turn 号组装成 `### 第 N 轮` 文本。长会话先用分块摘要压缩（约 14k 字/块，单轮最多 16 块、2 轮）。
    - 模型路由：live agent 的 `requestContext` → 事件的 `request/context` 或 `request/header` → `lastModelRoute`；统一走 `callModelText`。
-   - 输出严格 JSON：`summary` + `entries[{title,kind,body,triggers,topics,confidence,visibility,turns}]`。粒度是“可独立召回/判断真伪的结论、流程、根因、边界”，不是每轮一条；简单问答返回空。
+   - 输出严格 JSON：`summary` + `entries[{title,kind,body,triggers,topics,confidence,visibility,turns}]`。**v0.6.1 收敛**：先归纳主题，默认只输出 1 条主题级经验（同一主题的多个结论/步骤/边界/反例合并进同一条正文），默认上限 `sessionSummaryMaxPoints=3`；只有互不相关的多个主题才拆分。简单问答返回空。标题 ≤40 字符、去项目前缀/日期/括号来源/子要点罗列；triggers 2-5 个短搜索词，topics 1-3 个高层标签，两者不重复；具体类名/命令/参数写进正文。
    - 预览存在 host 内存 `sessionSummaryDrafts`（按 token + sessionId 校验），可勾选、编辑、改可见性；确认后逐条 `pctx remember --status candidate --topics --visibility --origin --allow-duplicate --source session:<sid>#tA-tB --source auto:session-summary`。未确认不写盘。
    - 每个会话游标在 `%DSH_HOME%/agenthub-sessions.json` 的 `sessions[<id>].summary = {lastSeq,lastTurn,entryIds,summaryText,updatedAt,mode}`。默认增量；首次或“重新总结全部”为全量。`pendingNew` 由会话最后的 seq 与 `lastSeq` 比较。
    - 旧的逐轮 `ask` 卡片退役；`agent/turn-stopping` 默认 off，仅显式 `policy: auto` 的旧会话继续走旧 `curation-queue` / curator。
    - 迁移：已有条目的 `origin`/`visibility`/`revision`/`topics` 用 `pctx migrate-knowledge` 回填；topics 由 Agent 按内容批量赋值；旧版归档到 `knowledge/history/`。
+   - **v0.6.1 质量兜底**（用户反馈一次总结冒出 5-6 条、标题长、标签杂之后加）：`compactAiTitle`（去项目前缀、去日期/来源括号、冒号前主句优先、48 字符硬上限）与 `normalizeAiTags`（topics 小写去重≤3；triggers 去项目名、去与 topics 重复、去大小写/空格-连字符变体近重复、≤5）。用于 summary、整理器 update/propose 的 title/triggers/topics，以及 `agenthub_remember` 工具写库前。`sessionSummaryMaxPoints` 默认从 6 调到 3；project prompt 也加入知识风格约束。手动 UI 新建/编辑不强制截断。
 
 2. **自动整理（对账器，不是 append merge）**
    - 会话总结确认后把 candidate ids 写入 `projects/<id>/cache/reconcile-queue.json`，`scheduleReconcile` 延迟异步；也可手动“立即整理”或 `/agenthub organize`。
@@ -182,6 +183,7 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 | 2026-12-18 | 0.6.3 | 0.5.6 | 公开文档重构：插件 `README.md` 改为 GitHub 展示页（定位、功能、架构/Seed 关系图、DSH 使用、目录、运行环境、配置摘要、数据安全、交叉链接），新增 `MAINTAINING.md` 承载代码地图、路由/hooks、完整配置、日志/备份、发布与维护规则；Seed `README.md` 改为公开介绍（pctx 原理、插件/Seed 关系图、目录、快速开始、经验层、手动维护摘要），新增 `MAINTAINING.md` 承载手动维护流程；`DEVELOPMENT.md` 保留深层设计与版本手册并补文档分工；插件包纳入 `MAINTAINING.md`；Python 最低版本统一为 3.9+ |
 | 2026-12-18 | 0.6.4 | 0.5.9 | 许可与插件入口文案：两仓库统一采用 MIT License，新增根 `LICENSE`（package.json/seed.json 声明 license 字段）；Seed README 增加 License badge 与 MIT section，MAINTAINING 补 License；插件 README 开头改为“AgentHub 在 DeepSeek Harness 里的插件”并先引流到 AgentHub 再展开介绍，去掉文件先行表述；插件包把 LICENSE 纳入发布文件 |
 | 2026-12-21 | 0.7.0 | 0.6.0 | 会话级知识沉淀与自动整理：会话末尾按钮总结到当前（游标增量/全量、长会话压缩、可编辑预览、一键入库 candidate、证据锚点）；自动整理 Agent 对账（update/supersede/stale/link/conflict/propose，verified 修订保留 history 并标 needs_review，journal）；Hub 级 sharing.yaml 共享关系（对称、不可传递，origin/topics/visibility，本项目优先，跨项目只读+提案）；pctx 0.6.0（remember/edit 新字段、历史归档、supersede/link/review/sharing/migrate-knowledge、recall --include-shared）；旧条目迁移 + 插件 Settings 新 UI |
+| 2026-12-21 | 0.7.1 | 0.6.1 | 知识粒度与标题/标签收敛：会话总结改为“先归纳主题、默认同一主题合并为 1 条、默认上限 3”，标题 ≤40 字符、去项目前缀/日期/来源括号，triggers 2-5 个短词、topics 1-3 个高层标签且互不重复；`compactAiTitle` / `normalizeAiTags` 兜底并同步用于 `agenthub_remember`、自动整理 update/propose 与 project prompt；文档与默认配置同步 |
 
 > 之后每次对外发布 Seed 必须更新 `seed.json` 的 `seedVersion` 并在 Release/Tag 说明中列出变更，同时在本表追加一行。
 

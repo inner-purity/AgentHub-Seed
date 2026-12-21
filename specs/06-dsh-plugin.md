@@ -35,7 +35,8 @@ DSH 侧薄适配：读 cwd → 调 `pctx` → 注入项目上下文 / 自动召�
 - Host 路由：`session-summary-state`、`session-summary-start`、`session-summary-confirm`、`session-summary-discard`。
 - 读取 DSH 的 `sessionQuery.readSession(sessionId)`：从 `events` 中的 `turn/start`、`user/message`（仅 `source.kind='user'`）、`assistant/message` 组装。**每轮只保留最后一条 assistant 文本**；user ≤2600 字 / assistant ≤5200 字截断；不把工具往返原文放进上下文。排除 subagent 会话。
 - 项目通过会话 `header.cwd` 的 `pctx resolve` 判定（手动工作区别名优先）。模型路由：live agent 的 `requestContext` → 事件里的 `request/context` 或 `request/header` → `lastModelRoute`。
-- 超过 `sessionSummaryMaxChars`（52000）时先分块压缩（约 14k 字/块，单轮最多 16 块、最多 2 轮）再提炼。模型输出严格 JSON：`summary` + `entries[{title,kind,body,triggers,topics,confidence,visibility,turns}]`。经验点 = 一个可独立召回/判断真伪的结论、流程、根因或边界；通常 1-6 个，不是每轮一条。简单问答没有可提炼点时返回空。
+- 超过 `sessionSummaryMaxChars`（52000）时先分块压缩（约 14k 字/块，单轮最多 16 块、最多 2 轮）再提炼。模型输出严格 JSON：`summary` + `entries[{title,kind,body,triggers,topics,confidence,visibility,turns}]`。
+- **粒度与风格（v0.6.1 起）**：先归纳会话主题，默认只输出 **1 条**主题级经验，把同一主题下的多个相关结论、步骤、参数、边界与反例合并进同一条正文；只有互不相关的多个主题才拆分。默认硬上限 `sessionSummaryMaxPoints = 3`（可配置，但 prompt 明确“宁少勿多”）。标题 ≤40 个字符，去掉项目前缀、日期、括号来源说明与子要点罗列；`triggers` 2-5 个短搜索词；`topics` 1-3 个高层领域标签；`triggers` 不重复项目名或 topics。`normalizeSummaryPoint` 用 `compactAiTitle` / `normalizeAiTags` 做兜底归一化（去前缀与日期/来源括号、冒号前主句优先、48 字符硬上限；topics 小写去重≤3；triggers 去除项目名、与 topics 重复、大小写/空格-连字符变体近重复、≤5）。简单问答没有可提炼点时返回空。
 - 首次 = 从会话开始到当前的全量；之后按会话游标只总结新增轮次（带上次摘要作背景）；“重新总结全部”忽略游标。
 - 结果只存在 host 内存 **draft**（`sessionSummaryDrafts`，按 token），返回可勾选/编辑的预览：标题、类别、置信、可见性、topics、triggers、正文。确认后 `pctx remember --status candidate --topics --visibility --origin --allow-duplicate --source session:<sid>#tA-tB --source auto:session-summary` 逐条入库（candidate）；未确认前不写任何知识文件。确认时校验 token+sessionId；入库成功才推进游标。游标存 `%DSH_HOME%/agenthub-sessions.json` 的 `sessions[<id>].summary`（lastSeq/lastTurn/entryIds/summaryText/updatedAt/mode）。
 - 兼容：旧的逐轮 `ask` 询问卡片不再注册；`agent/turn-stopping` 默认 `off`，只有旧会话显式 `policy: auto` 才继续写旧 `curation-queue` 并调度旧 curator。旧 `turn-kb-state`/`turn-kb-action` 路由保留。旧 curator 仍只产生 candidate，不覆盖旧知识。
@@ -47,6 +48,7 @@ DSH 侧薄适配：读 cwd → 调 `pctx` → 注入项目上下文 / 自动召�
 - 每个候选：`pctx get` 取全文 → 构造查询 → `pctx recall --include-shared --limit 10` 取相关旧条目（verified 优先）→ `RECONCILE_SYSTEM` 输出 JSON `{relation,note,ops[]}`。ops 类型：`update`、`supersede`、`stale`、`link`、`conflict`、`propose`。
 - **权限校验**：`update`/`supersede`/`stale`/`link`/`conflict` 的写入目标必须是当前项目拥有的条目（或候选）；`update` 的 `fields` 经过白名单清理（title/kind/body/triggers/topics/confidence/visibility）。跨项目条目只能 `propose`（目标项目必须是 sharing 中当前项目的直接邻居），提案写入属主项目的 proposals 队列，由属主项目整理流程用 `pctx edit --by ai` 应用。
 - 应用：`pctx edit --by ai` 对 verified 自动归档旧版到 `knowledge/history/<id>/`、`revision+1`、`needs_review=true`；`supersede` 软删除并写取代者；`link --conflict` 保留双方并置 needs_review；冲突不自动裁决。所有结果写 `knowledge/stats/reconcile.jsonl`（候选、关系、ops、applied、errors、模型路由）。
+- 整理器（`RECONCILE_SYSTEM`）同样要求“合并优先于新建/拆分”：多个条目回答同一问题时 update 主条目并 supersede 其余；update 的 title ≤40 字符（不追加“补充/修正/审查要点”、项目前缀、日期、括号来源），triggers 2-5、topics 1-3 并去重；细节写进正文。`cleanReconcileFields` 对 title/triggers/topics 再套 `compactAiTitle` / `normalizeAiTags`，防止自动整理把旧条目标题/标签改长。
 - 候选只有在成功处理后才从队列移除；模型失败/非 JSON 时保留并停止本轮。只有本次有进展才继续下一批（避免失败风暴）。有并发锁 per project。
 - 定时整理：Settings 下拉 0/6/12/24/168 小时（默认 0=关闭），存 `%DSH_HOME%/agenthub-settings.json`。30 分钟 tick 检查是否到期；启动后延迟补跑未处理队列。定时仅在 DSH 运行期间生效。`reconcile-status` / `reconcile-now` / `reconcile-set-schedule` 路由。
 
@@ -68,7 +70,7 @@ DSH 侧薄适配：读 cwd → 调 `pctx` → 注入项目上下文 / 自动召�
 
 ### 7. 配置（DEFAULTS）
 
-`hubPath`、`pctxPath`、`python` / `pythonArgs`、`promptInjection`、`tools`、`maxRecall`、`autoRecall`、`autoRecallLimit`(3)、`autoRecallSnippet`(300)、`autoRecallTimeoutMs`(6000)、`autoRecallMinScore`(4)、`autoRecallQueryTerms`(12)、`autoCapture`、`autoCaptureTimeoutMs`、`curator`、`curatorDelayMs`(8000)、`curatorBatch`(3)、`curatorTimeoutMs`(45000)、`curatorMaxEntries`(2)、`sessionSummary`(true)、`sessionSummaryMaxChars`(52000)、`sessionSummaryTimeoutMs`(120000)、`sessionSummaryMaxPoints`(6)、`reconcile`(true)、`reconcileDelayMs`(6000)、`reconcileBatch`(2)、`reconcileProposalBatch`(2)、`reconcileTimeoutMs`(60000)、`reconcileMaxOps`(12)、`client`、`officialSeedRepo`、`officialPluginRepo`、`seedSources`。
+`hubPath`、`pctxPath`、`python` / `pythonArgs`、`promptInjection`、`tools`、`maxRecall`、`autoRecall`、`autoRecallLimit`(3)、`autoRecallSnippet`(300)、`autoRecallTimeoutMs`(6000)、`autoRecallMinScore`(4)、`autoRecallQueryTerms`(12)、`autoCapture`、`autoCaptureTimeoutMs`、`curator`、`curatorDelayMs`(8000)、`curatorBatch`(3)、`curatorTimeoutMs`(45000)、`curatorMaxEntries`(2)、`sessionSummary`(true)、`sessionSummaryMaxChars`(52000)、`sessionSummaryTimeoutMs`(120000)、`sessionSummaryMaxPoints`(3)、`reconcile`(true)、`reconcileDelayMs`(6000)、`reconcileBatch`(2)、`reconcileProposalBatch`(2)、`reconcileTimeoutMs`(60000)、`reconcileMaxOps`(12)、`client`、`officialSeedRepo`、`officialPluginRepo`、`seedSources`。
 
 侧车：`agenthub-sessions.json`（旧策略 + 会话总结游标/摘要，保留最近 100 条 outcome；其余会话内 pending 只在内存）、`agenthub-settings.json`（reconcileIntervalHours / lastScheduledAt）、`agenthub-workspaces.json`、`agenthub-release-cache.json`、`agenthub.log`（UTF-8 BOM，2MB 轮转，脱敏，不记 prompt/知识正文）。全部 JSON 原子写 + `.bak` 恢复。
 

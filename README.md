@@ -203,6 +203,7 @@ pctx migrate-knowledge [project]            # 给旧条目回填 origin/visibili
 - 自动召回默认只注入 verified；DSH 插件会按 Hub 共享关系（`sharing.yaml`）附带读取直接邻居的 `shared` 条目，**本项目优先**，邻居仅供参照，`private` 永不出项目。关系对称且不可传递。
 - `pctx edit --by ai` 修改 verified 条目时：旧版进 `history/<id>/`、`revision` 递增、`needs_review: true`。其他项目拥有的条目不能被直接修改，只能由 Agent 投递修订提案给属主项目。
 - DSH 插件 v0.6 的沉淀主路径是会话末尾的 **“总结本次会话”** 按钮：由 DSH 当前模型总结到当前为止的全部轮次，先预览再一键入库；确认后自动整理。旧的逐轮询问已退役（旧的显式 `auto` 策略仍兼容）。
+- **经验条目要少而精**：会话总结先归纳主题，默认把同一主题合并成 1 条（默认硬上限 3 条）；标题 ≤40 个字符（不写项目前缀/日期/子要点），`triggers` 2-5 个短搜索词，`topics` 1-3 个高层领域标签且不与 triggers 重复；命令、类名、参数等细节放在正文。DSH 插件对模型输出及 `agenthub_remember`、自动整理做确定性归一化兜底。
 - DSH 插件“知识”页可以新增/编辑、让 AI 提建议、执行生命周期操作；AI 只填表单，保存前不落盘。
 
 更完整的字段、校验和状态规则见 [`specs/05-knowledge-layer.md`](specs/05-knowledge-layer.md)。

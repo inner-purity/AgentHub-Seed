@@ -1,18 +1,18 @@
 # AgentHub Seed 手动维护说明
 
-本文面向 **Hub 维护者 / 日常操作者**：如何维护项目包、经验、模板与发布，不要求修改 `pctx` 源码。  
-如果要改 `tools/pctx/`、契约或 Seed 核心设计，请同时阅读面向开发者的 [DEVELOPMENT.md](DEVELOPMENT.md)。面向安装与使用的概览见 [README.md](README.md)。
+本文面向 **Hub 维护者 / 日常操作者**：如何维护项目包、经验、模板与发布，不要求修改 `pctx` 源码。如果要改 `tools/pctx/`、契约或 Seed 核心设计，请同时阅读面向开发者的 [DEVELOPMENT.md](DEVELOPMENT.md)。面向安装与使用的概览见 [README.md](README.md)。
 
 > 下文用 `<Hub>` 表示实际 Hub 目录、`<python>` 表示可用的 Python 3.9+。Windows 通常可写成 `py -3`；DSH 插件会自动优先使用 DSH 自带 Python runtime。单独使用时需要自行安装 Python 和 PyYAML。
 
 ## 1. 先分清：什么属于 Seed，什么属于用户
 
-| 路径 | 归属 | 是否进入 Seed 发布包 |
-|---|---|---|
-| `seed.json` / `hub.yaml` / `README.md` / `MAINTAINING.md` / `DEVELOPMENT.md` / `AGENTS.md` | Seed 核心 | 是 |
-| `specs/`、`templates/`、`adapters/`、`skills/`、`tools/` | Seed 核心 | 是 |
-| `projects/<id>/` | 用户项目数据 | **否** |
-| `dist/`、缓存、`.git/`、`__pycache__` | 生成/临时 | 否 |
+| 路径                                                                                                   | 归属         | 是否进入 Seed 发布包 |
+| ------------------------------------------------------------------------------------------------------ | ------------ | -------------------- |
+| `seed.json` / `hub.yaml` / `README.md` / `MAINTAINING.md` / `DEVELOPMENT.md` / `AGENTS.md` | Seed 核心    | 是                   |
+| `specs/`、`templates/`、`adapters/`、`skills/`、`tools/`                                     | Seed 核心    | 是                   |
+| `projects/<id>/`                                                                                     | 用户项目数据 | **否**         |
+| `sharing.yaml`（Hub 根，若存在）                                                                      | 用户共享关系 | **否**         |
+| `dist/`、缓存、`.git/`、`__pycache__`                                                            | 生成/临时    | 否                   |
 
 **手动维护的第一条规则：**  `projects/` 里的项目资料、经验、证据、知识是用户资产；不要把它们复制进 Seed 核心，不要提交到 Seed 仓库，也不要依赖 Seed Release 备份它们。备份时至少备份整个 `projects/`（推荐备份整个 Hub）。
 
@@ -85,21 +85,32 @@ remember  ──>  candidate (knowledge/inbox)
 ```
 
 - 新写入默认是 **candidate**，必须先审阅；UI 中“通过沉淀”或命令 `promote` 才转为 verified。
-- `remember` 近似查重，不会静默覆盖旧条目。
-- `get` 读完整正文/source；`edit` 可改 title / kind / confidence / triggers / body，保留 status。
+- `remember` 近似查重，不会静默覆盖旧条目。v0.6 起新条目还带 `origin`（所属项目）、`topics`（领域标签）、`visibility`（`shared` / `private`，默认 `shared`）、`revision`。
+- `get` 读完整正文/source；`edit` 可改 title / kind / confidence / triggers / topics / visibility / body，保留 status。内容变化时旧版自动归档到 `knowledge/history/<id>/` 并递增 `revision`。
+- `edit --by ai` 修改 verified 条目会自动设 `needs_review: true`（AI 修订、待复核）；复验后用 `pctx review` 或页面“标记已复核”清除。
 - `reject` 会把拒绝记录写入 `rejected.jsonl`；不要直接删除审计文件。
-- `stale` 标记过期；`merge` 把 source 合并到 target，source 标为 superseded。
+- `stale` 标记过期；`merge` 把 source 合并到 target，source 标为 superseded；`supersede <id> --by <target-id>` 是软删除且记录取代者。
+- `link <id> --related <other>` 建立关联；`--conflict <other>` 记录冲突并置 needs_review。冲突保留双方，不自动选边。
+- 自动整理日志在 `knowledge/stats/reconcile.jsonl`；它记录哪个候选、什么关系、应用了哪些 ops。不要直接删除该日志。
+- 旧条目（没有新字段）可运行 `pctx migrate-knowledge [project]` 回填 origin/visibility/topics/revision；`topics` 需由 Agent 或人按内容补充。
 
 常用命令：
 
 ```bash
 <python> <Hub>/tools/pctx/pctx.py --hub <Hub> remember <id> \
-  --title "标题" --kind procedure --body "正文" --triggers "关键词,场景"
-<python> <Hub>/tools/pctx/pctx.py --hub <Hub> recall <id> "关键词" --status verified
+  --title "标题" --kind procedure --body "正文" --triggers "关键词,场景" \
+  --topics "pump,vacuum" --visibility shared
+<python> <Hub>/tools/pctx/pctx.py --hub <Hub> recall <id> "关键词" --status verified --include-shared
 <python> <Hub>/tools/pctx/pctx.py --hub <Hub> promote <id> <entry-id>
 <python> <Hub>/tools/pctx/pctx.py --hub <Hub> stale <id> <entry-id>
 <python> <Hub>/tools/pctx/pctx.py --hub <Hub> merge <id> <target-id> <source-id>
+<python> <Hub>/tools/pctx/pctx.py --hub <Hub> supersede <id> <entry-id> --by <target-id>
+<python> <Hub>/tools/pctx/pctx.py --hub <Hub> link <id> <entry-id> --related <other-id>
+<python> <Hub>/tools/pctx/pctx.py --hub <Hub> review <id> <entry-id>
+<python> <Hub>/tools/pctx/pctx.py --hub <Hub> sharing --link alpha beta
 ```
+
+**跨项目共享**：`sharing.yaml`（Hub 根）里保存对称的项目对，**只按直接邻居生效、不可传递**。Settings 的“跨项目知识共享”勾选矩阵或 `pctx sharing --link/--unlink` 维护；`pctx sharing --json` 与 `validate` 查看校验。召回 `--include-shared` 只包含直接邻居里 `visibility: shared` 的活跃条目，本项目优先；`private` 永不出项目。跨项目条目只读，修改只能由 Agent 投递提案、由属主项目处理。
 
 更细的状态机、frontmatter 和审计文件约定见 [`specs/05-knowledge-layer.md`](specs/05-knowledge-layer.md)。
 
@@ -123,9 +134,10 @@ remember  ──>  candidate (knowledge/inbox)
 
 建议备份整个 Hub（或至少 `projects/` + `hub.yaml` + `seed.json` + 你手动改过的 Seed 核心文件）：
 
-- `projects/<id>/`：项目资料、知识、证据、skills；
-- 若你的 Hub 同时是 Seed 仓库：不要假设 `git push` 会保存 `projects/`——它们被 `.gitignore` 排除；
-- DSH 插件侧的 `%DSH_HOME%/agenthub.json`、`agenthub-workspaces.json`、`agenthub-sessions.json` 是插件绑定/策略状态，不等同于项目数据；换机时按需保留或重新创建；
+- `projects/<id>/`：项目资料、知识（含 `knowledge/history`、`knowledge/stats/reconcile.jsonl`）、证据、skills；
+- `sharing.yaml`（如果存在）：Hub 的项目共享关系；不要只备份 projects 而漏掉它；
+- 若你的 Hub 同时是 Seed 仓库：不要假设 `git push` 会保存 `projects/`、`sharing.yaml`——它们被 `.gitignore` 排除；
+- DSH 插件侧的 `%DSH_HOME%/agenthub.json`、`agenthub-workspaces.json`、`agenthub-sessions.json`、`agenthub-settings.json` 是插件绑定/策略/会话游标/定时设置，不等同于项目数据；换机时按需保留或重新创建；
 - `%DSH_HOME%/agenthub.json.bak` 等是插件自动保留的上一份 JSON，不是完整备份系统。
 
 ### 恢复/迁移
@@ -160,7 +172,7 @@ Seed 没有原地升级/自动迁移命令：升级时使用新的版本目录�
 4. 提交 `main`，创建并推送 annotated tag `seed-v<version>`。
 5. 等待 `.github/workflows/release.yml` 创建 GitHub Release 并更新 `release-index.json`。
 6. 核对 Release 资产、`seed-release.json`、SHA256 和 index；发布后的 tag 不移动，修复用新补丁版本。
-7. 确认 `projects/` 不在 zip 中（构建脚本会排除，只保留 `projects/.gitkeep`）。
+7. 确认 `projects/`、`sharing.yaml` 不在 zip 中（构建脚本会排除 `projects/*`、只保留 `projects/.gitkeep`；`sharing.yaml` 也应排除）。
 
 ## 8. 安全与隐私清单
 
@@ -168,22 +180,27 @@ Seed 没有原地升级/自动迁移命令：升级时使用新的版本目录�
 - [ ] 通用文档/代码里没有个人路径、用户名、设备名、具体客户项目名。
 - [ ] 不写入生产数据库、不连接真实机台/PLC；模拟测试遵循项目安全边界。
 - [ ] 不随意删除 `rejected.jsonl`、`knowledge/`、`evidence/`；如要清理先备份。
-- [ ] 不把 AI curator 生成的候选直接当作已验证事实；它只是待审线索。
+- [ ] 不把 AI curator / 会话总结生成的候选直接当作已验证事实；它只是待审线索。
+- [ ] 自动整理把 `verified` 标为 `needs_review` 后，要复验再 `pctx review`；不要无视“待复核”。
+- [ ] 跨项目共享只在本机 Hub 内按 `sharing.yaml` 生效；`private` 条目不共享；凭据/客户数据/仅本机路径要标 `private`。
 - [ ] 只从可信来源下载 Seed/插件 Release；SHA256 与 contract 校验失败时停止安装。
 - [ ] 若 Hub 对外共享，先按组织政策脱敏；Seed 本身不提供权限/加密系统。
 
 ## 9. 常见维护问题
 
-| 问题 | 处理 |
-|---|---|
-| `validate` 报错 | 按错误修项目包字段/目录；`doctor` 检查适配入口 |
-| `pctx` 缺 PyYAML | 安装 PyYAML；DSH 内通常可直接用自带 Python runtime |
-| 插件显示 `运行环境异常` | 看 Settings 运行环境与 `agenthub.log`；确认 DSH runtime / Python 3.9+ / PyYAML |
-| 新设备插件找不到旧 Hub | 旧绑定路径可能失效；在设置中重新“校验并绑定”新 Seed 目录 |
-| 改模板后 `new` 失败 | 用 `templates/project/` 临时生成测试项目并运行 `validate`/`doctor` |
-| 发布包看起来少了 `projects/` | 正常：用户数据不随 Seed 发布；只保留 `projects/.gitkeep` |
-| 经验没有自动召回 | 默认只注入 verified；candidate 需先审阅；检查 features / 阈值 |
-| 不确定是 Seed 还是插件问题 | 先看 `pctx capabilities --json`、`validate`；插件侧看 `agenthub.log` 和当前运行环境 |
+| 问题                           | 处理                                                                                      |
+| ------------------------------ | ----------------------------------------------------------------------------------------- |
+| `validate` 报错              | 按错误修项目包字段/目录；`doctor` 检查适配入口                                          |
+| `pctx` 缺 PyYAML             | 安装 PyYAML；DSH 内通常可直接用自带 Python runtime                                        |
+| 插件显示 `运行环境异常`      | 看 Settings 运行环境与 `agenthub.log`；确认 DSH runtime / Python 3.9+ / PyYAML          |
+| 新设备插件找不到旧 Hub         | 旧绑定路径可能失效；在设置中重新“校验并绑定”新 Seed 目录                                |
+| 改模板后 `new` 失败          | 用 `templates/project/` 临时生成测试项目并运行 `validate`/`doctor`                  |
+| 发布包看起来少了 `projects/` | 正常：用户数据不随 Seed 发布；只保留 `projects/.gitkeep`                                |
+| 经验没有自动召回               | 默认只注入 verified；candidate 需先审阅；检查 features / 阈值；共享条目需两边在同一 Hub、有直接关系且 `visibility: shared` |
+| 条目显示 `needs_review` / 待复核 | AI 修订了 verified 条目；查看 `knowledge/history/<id>/` 旧版与正文，复验后 `pctx review` 或页面“标记已复核” |
+| 旧条目缺 `origin/topics`       | 运行 `pctx migrate-knowledge [project]` 回填 origin/visibility/topics/revision；topics 再按内容补充 |
+| 共享关系不生效                 | `pctx sharing --json` 查看是否对称、项目 id 是否存在、是否误以为关系可传递（只直接邻居生效） |
+| 不确定是 Seed 还是插件问题     | 先看 `pctx capabilities --json`、`validate`；插件侧看 `agenthub.log` 和当前运行环境 |
 
 ## 10. 相关文档
 

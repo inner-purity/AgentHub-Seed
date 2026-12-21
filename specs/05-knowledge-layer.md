@@ -1,9 +1,11 @@
 # 05 · 经验层（knowledge）
 
-版本：v0.2（2026-12-15，加入生命周期、查重、审阅、自动召回/LLM curator）
+版本：v0.3（2026-12-21，v0.6 pctx / 0.7.0 Seed：归属、领域标签、可见性、修订历史、待复核、会话级沉淀、自动对账、Hub 级共享关系）
 
-把会话里“踩过的坑 / 用户纠正 / 验证过的流程 / 需求结论”沉淀成**原子经验条目**，下次按需召回。
-与 `docs/` 的区别：`docs/` 是长文档（项目资料、过程记录）；`knowledge/` 是一条一事、带触发词与状态、可直接用于决策的小条目。
+把会话里“踩过的坑 / 用户纠正 / 验证过的流程 / 需求结论”沉淀成**经验条目**，下次按需召回。
+与 `docs/` 的区别：`docs/` 是长文档（项目资料、过程记录）；`knowledge/` 是可被召回、可演进、带状态与出处的小条目。
+
+> v0.6 的沉淀主路径：DSH 会话末尾的 **“总结本次会话”**（人工触发、先预览后入库）→ Agent 自动整理（对账/合并/修正）→ 人工只处理“待复核”和冲突。旧的逐轮 curator 仅保留兼容。
 
 ## 目录
 
@@ -11,12 +13,15 @@
 projects/<id>/knowledge/
 ├─ README.md
 ├─ entries/        已生效条目（verified / stale / superseded）
-├─ inbox/          候选（candidate），来自 LLM curator 或 Agent 随手记录
-├─ stats/          rejected.jsonl 等审计日志（可选）
-└─ cache/curation-queue/  （实际在 projects/<id>/cache）待 LLM curator 整理的原始轮次
+├─ inbox/          候选（candidate），来自 Agent / 总结 / 手工
+├─ history/<id>/   每次内容修订前的旧版本：r<revision>-<timestamp>.md
+├─ stats/          rejected.jsonl / reconcile.jsonl 等审计日志
+└─ cache/（实际在 projects/<id>/cache）curation-queue / reconcile-queue.json / reconcile-proposals.json
+
+<Hub>/sharing.yaml   Hub 级项目共享关系（用户数据，不属于 Seed 发布包）
 ```
 
-条目文件名 = `<id>.md`（如 `K-SAMPLE-0001.md`；id 前缀为 `K-<PROJECT>`）。模板在 `templates/project/knowledge/`。
+条目文件名 = `<id>.md`（如 `K-SAMPLE-0001.md`；id 前缀为 `K-<PROJECT>`）。模板在 `templates/project/knowledge/`。**ID 不复用**：被拒绝或 superseded 的 id 也不再用作新条目。
 
 ## 条目格式
 
@@ -28,101 +33,126 @@ kind: procedure
 status: verified
 confidence: high
 triggers: [重启, 受控退出, shutdown, 测试环境]
-source: [evidence:2026-01-01/example-run, session:2026-01-01]
+source: [session:<sid>#t12-t30, evidence:2026-01-01/example-run]
 created: 2026-01-01
 verified: 2026-01-01
+origin: sample
+topics: [pump, vacuum, ui-automation]
+visibility: shared
+revision: 2
+needs_review: true
+related: [K-SAMPLE-0007]
+conflict_with: [K-SAMPLE-0009]
+updated: 2026-01-02
+revised_by: ai
+revised_at: 2026-01-02
+review_requested_at: 2026-01-02
+review_note: 'supplement: 补充了边界条件'
 ---
 
-命令：...
-不要：...
+【结论】...
+【适用条件】...
+【做法或根因】...
+【边界/反例】...
+【证据】...
 ```
 
 | 字段 | 说明 |
 |---|---|
-| `id` | 唯一；默认 `K-<PROJECT>-NNNN` |
-| `title` | 一句话 |
-| `kind` | `procedure` / `pitfall` / `decision` / `requirement` / `suspected-risk` |
+| `id` | 唯一；默认 `K-<PROJECT>-NNNN`；不复用 |
+| `title` | 一句话结论（<=约 240 字符） |
+| `kind` | 建议 `procedure` / `pitfall` / `decision` / `requirement` / `suspected-risk`；允许自定义类别文本 |
 | `status` | `candidate` → `verified` → `stale` / `superseded` |
-| `confidence` | `low` / `medium` / `high` / `absolute`（界面显示 低/中/高/绝对可信）；固定枚举，不可自定义 |
-| `kind` | 内置建议：`procedure` / `pitfall` / `decision` / `requirement` / `suspected-risk`；**允许用户自定义类别文本** |
-| `triggers` | 触发词/标签（next recall 靠它 + 标题/正文关键词） |
-| `source` | 出处：`session:...` / `evidence:...` / `docs:...` / `user` |
-| `created` / `verified` | 日期 |
-| `verified_by` | `user` / `test` / `review`（promote 写入） |
-| `verified_commit` | promote 时项目 git HEAD 短哈希（可追溯） |
-| `stale_at` / `superseded_by` | `stale` / `superseded` 处理记录 |
+| `confidence` | `low` / `medium` / `high` / `absolute`（固定枚举） |
+| `triggers` | 召回关键词（中英文/标签），由查询匹配 |
+| `topics` | 稳定的**领域标签**（小写英文或中文，如 `pump`、`vacuum`、`rf`、`wpf-uia`），用于跨项目匹配；与 `triggers` 分开 |
+| `origin` | 所属项目 id（系统默认写成当前项目）；共享时据此标注来源，不随文件移动而改变 |
+| `visibility` | `shared`（可被共享邻居读取，默认）或 `private`（永不出项目）；凭据、客户数据、仅本机有效路径等应设为 `private` |
+| `revision` | 从 1 开始；每次内容变化 +1（edit/merge）；旧版存 `history/<id>/` |
+| `needs_review` | 布尔。AI 修订了 `verified` 条目后由 `edit --by ai` 自动设置；`review` / `promote` 清除 |
+| `related` / `conflict_with` | 关联/冲突条目 id 列表；`--conflict` 同时置 `needs_review` |
+| `source` | 出处：`session:<sessionId>#t<起>-t<止>` / `evidence:...` / `docs:...` / `user` / `auto:session-summary` 等 |
+| `created` / `verified` / `verified_by` / `verified_commit` | 日期与验证信息 |
+| `updated` / `revised_by` / `revised_at` / `review_note` / `review_requested_at` | 修订与复核信息 |
+| `stale_at` / `superseded_by` / `superseded_at` | 过期 / 被取代的处理记录 |
+
+> `confidence` 是“证据强度”，`verified` 是“用户/测试复验通过”。AI 可依据新证据自动调整 confidence、可自动应用对 verified 的修正，但必须保留历史并置 `needs_review`，不能声称“用户已验证”。
 
 ## 状态语义
 
-- `candidate`（放 inbox）：从会话提炼的候选，或代码阅读得到的怀疑；**只是提示，不是事实**，不能直接作为自动化/流程决策依据。
-- `verified`（放 entries）：用户明确纠正/确认，或复验（测试/证据）通过。
+- `candidate`（放 inbox）：从会话/代码/推测提炼的线索；**只是提示，不是事实**，不能直接作为自动化/流程决策依据。
+- `verified`（放 entries）：用户明确纠正/确认，或复验（测试/证据）通过。默认自动召回只注入 verified。
 - `stale`：环境/版本变化后可能失效；用前要重新确认。
-- `superseded`：被新条目取代（新条目通过 `supersedes` 指向旧 id；旧条目标 superseded）。
+- `superseded`：被新条目或保留条目取代（`superseded_by` 指向保留者）；软删除，仍可读，不再参与普通召回。
+- `needs_review` 是独立于 status 的标记：`verified` 不变，只表示“AI 改过，待复核”。`conflict_with` 也保持双方条目都在（不自动选边）。
 
-`pctx validate` 会检查 frontmatter、status、重复 id、source 非空、candidate 30 天未处理、verified 90 天未复核、以及近似重复（title/body 相似度），并对 “candidate 放在 entries” / “verified 放在 inbox” 给 warning。
+`pctx validate` 检查 frontmatter、status、重复 id、source 非空、candidate 30 天未处理、verified 90 天未复核、近似重复；并检查 `visibility` 合法、`origin` 与项目一致（缺失或缺少 `topics` 给出 warning）、`needs_review` / `conflict_with` 提醒；同时校验 `sharing.yaml`（未知项目、非法关系）并给出共享问题列表。
 
 ## 生命周期命令
 
 ```powershell
-pctx promote <project> <id> [--by user|test|review]   # candidate inbox → verified entries；写 verified 日期/by/commit
-pctx reject  <project> <id>                            # 删除 inbox candidate；写 knowledge/stats/rejected.jsonl 审计
-pctx stale   <project> <id>                            # candidate/verified → stale（挪到 entries）
-pctx merge   <project> <target> <source...>            # 内容并入 target；source → superseded（写 superseded_by）
+pctx remember <project> --title ... --kind ... --body ... [--triggers ...] [--topics ...] [--visibility shared|private] [--source ...] [--status candidate|verified]
+pctx edit     <project> <id> [--title ...] [--kind ...] [--confidence ...] [--triggers ...] [--topics ...] [--visibility ...] [--body ...|--body-file ...] [--source-add ...] [--by user|ai] [--reason ...] [--reviewed]
+pctx review   <project> <id> [--note ...]        # 清除 needs_review 与 conflict_with，记录 reviewed_at/by
+pctx promote  <project> <id> [--by user|test|review]   # candidate → verified，清除 needs_review
+pctx reject   <project> <id>                     # 删除 inbox candidate；写 rejected.jsonl
+pctx stale    <project> <id>                     # → stale（entries）
+pctx merge    <project> <target> <source...>     # source 并入 target，source → superseded；target 归档 + revision+1
+pctx supersede <project> <id> --by <target>      # 软删除并把 superseded_by 指向 target
+pctx link     <project> <id> [--related <id>] [--conflict <id>] [--remove] [--note ...]
+pctx sharing  [--project <id>] [--link A B] [--unlink A B] [--json]
+pctx migrate-knowledge [project] [--visibility shared|private] [--dry-run]
 ```
 
-- `remember` 默认近似查重（body 相似度 ≥0.88，或 title≥0.80 且 body≥0.55 等）；命中则报 `duplicate of <id>` 不写。确实要新建可 `--allow-duplicate`。
-- `recall` 默认只搜 `verified + candidate`，不再返回 `stale/superseded`；`--status` 可显式指定。`--min-score N` 可过滤弱匹配。
-- 自动召回（DSH）只注入 **verified** 且 `score >= autoRecallMinScore` 的条目；candidate 仅在显式 `agenthub_recall` 中可见。
+- `remember` 默认 candidate；近似查重命中报 `duplicate of <id>`，不静默覆盖；`--allow-duplicate` 可跳过（供“总结→自动对账”流程用）。
+- `edit` 内容变化时先归档旧版到 `knowledge/history/<id>/r<rev>-<timestamp>.md`，再写新内容并 `revision+1`、`updated`。`--by ai` 且条目为 verified → `needs_review: true`。`--reviewed` 可清除标记。
+- `recall` 默认只搜 `verified + candidate`，不返回 `stale/superseded`；`--status` 显式指定；`--min-score` 过滤弱匹配；`--include-shared` 额外读取共享邻居的 `shared` 活跃条目（见下）。
+- `merge` 仍是机械追加正文；**语义合并由 DSH 插件的整理 Agent 通过 `edit`/`supersede` 完成**。
 
-## 命令
+## 召回与共享（Hub 级，v0.6）
 
-```powershell
-$Hub = 'C:\path\to\AgentHub'    # 用户选择的 Hub 目录
-$P = "$Hub\tools\pctx\pctx.py"
+`sharing.yaml`（Hub 根，schemaVersion 1）：
 
-# 记录（默认 candidate → inbox）
-py -3 $P remember <project> --title "..." --kind pitfall `
-  --triggers "关键词,关键词" --source "session:<id>" --body "..."
-
-# 用户明确纠正/已验证的流程 → verified（写 entries）
-... --status verified --confidence high
-
-# 召回（默认 verified + candidate，按相关度、status、confidence 排序）
-py -3 $P recall <project> "<关键词>"
-py -3 $P recall <project> --status verified --limit 20
+```yaml
+schemaVersion: 1
+shares:
+  - [alpha, beta]
+  - [beta, gamma]
 ```
 
-`--body-file` 可读入长正文；`--id` 可指定 id。`pctx remember` 不覆盖已有 id；已有条目用 `pctx edit` 原地编辑（`pctx get` 读取单条；status 保留，写 `updated` 日期）。
-`confidence` **固定为 4 级**：`low/medium/high/absolute`（界面显示 低/中/高/绝对可信），用户只能选择不能自定义；`kind` 与 `triggers` 标签可以由用户自定义。
-插件富界面：新增经验 / 编辑候选或已验证条目 / 逐条 AI 优化讨论（AI 只返回建议，需用户保存）/ 通过沉淀 / 按标题筛选 / 可搜索、可模糊匹配的标签选择器 / 分页。标题与标签筛选为 AND，作用于候选、已验证与召回结果。AI 建议不直接写文件。
-`pctx search` 也会搜 `knowledge/`。
+- 关系**对称**、**只按 1 跳直接邻居**生效、**不可传递**：A–B、B–C 共享不代表 A–C 共享。示例中 alpha 与 gamma 都连 beta，但彼此不可见。
+- 知识不复制、不建全局池；条目始终属于 `origin` 项目。共享是“读取可见性”。
+- `recall <me> <query> --include-shared`：候选集 = 本项目活跃条目 + 每个直接邻居中 `visibility=shared` 的活跃条目；`private` 永不返回。**排序先本项目后共享**；同层按匹配分、verified>candidate、confidence、时间。JSON 每条带 `origin`、`shared`、`topics`、`visibility`、`revision`、`needs_review`、`related`、`conflict_with`。`--status stale|superseded` 时不引入共享条目。
+- DSH 自动召回只注入 verified；当 Seed 声明 `knowledge.recall.shared` 特性时带上共享层，并在注入文本中明确：本项目优先、共享仅参考、冲突以本项目为准。
+- **写权限**：条目只有属主项目能直接改（edit/supersede/stale/link/conflict）。其他项目只能投递修订提案：插件把提案写入属主项目的 `cache/reconcile-proposals.json`，由属主项目的整理流程按自己的规则应用（同样保留 history、verified 标 needs_review）。提案来源记 `from:<project>:<entryId>`。
+- **桥接泄漏约束**：跨项目阅读不会自动产生跨项目复制。若未来允许综合多个项目的内容生成新条目，其可见范围取所有来源可见范围的交集（否则保持 private），除非用户显式放行。
 
-工作区手动绑定只存在于 DSH 插件 profile（`agenthub-workspaces.json`），是 workspace path → project id 的别名，不会修改 `project.yaml.root` 或知识数据；独立 pctx CLI 在没有插件绑定时仍按 `root`/git common dir 解析，新路径可用显式 project id。
+## 工作流程（v0.6：会话级总结 + 自动整理）
 
-## 工作流程（Agent 工具调用 + DSH 自动召回/LLM curator）
+1. 会话进行到某一点：用户点击会话末尾的 **“总结本次会话”**（首次总结到当前全部轮次；之后点击只总结游标后的新增轮次，附带上次摘要作背景；“重新总结全部”忽略游标）。
+2. 插件用 DSH 的会话记录（`sessionQuery.readSession`）组装对话：**每轮保留 human 文本 + 该轮最后一条 assistant 文本**；长会话先分块压缩；用当前会话 provider/model 提炼若干经验点（标题/kind/正文/triggers/topics/confidence/visibility/轮次区间）。
+3. 结果只在 host 内存作为**预览**存在（不写盘）；用户可勾选/编辑后“全部入库”。确认后每条用 `remember --status candidate --topics --visibility --source session:<sid>#tA-tB --source auto:session-summary` 写入 inbox，并更新会话游标。
+4. 写入的候选进入 `cache/reconcile-queue.json`，异步触发整理 Agent。整理时读取候选 + `recall --include-shared` 得到相关旧条目；模型输出关系与结构化 ops：`update` / `supersede` / `stale` / `link` / `conflict` / `propose`；一个候选可影响多条旧条目。
+5. `update` 只能落在当前项目拥有的条目上；verified 被改时经 `--by ai` 保留历史、递增 revision、置 needs_review；候选被并入旧条目时 `supersede` 候选指向旧条目；冲突保留双方标 conflict；其他项目条目只能 `propose`。
+6. 每次整理写 `knowledge/stats/reconcile.jsonl`（触发候选、关系、ops、applied、errors、模型路由）。队列成功处理后才移除；模型失败保留队列；只有本次有进展才自动继续下一批，避免失败风暴。
+7. 触发：会话总结确认后异步（默认 6 秒）；Settings 的“立即整理”；用户配置的定时整理（6/12/24/168 小时，默认关闭；DSH 运行期间生效，下次启动补跑）；`/agenthub organize`。
 
-1. 任务开始：`pctx recall <project> "<任务关键词>"`（DSH 会自动召回 verified；也可用 `agenthub_recall` 显式搜索）→ 看相关条目（带状态/置信/出处）。
-2. 执行中：`verified` 可直接遵循；`candidate` 只能当探索线索；`suspected-risk` 先验证。
-3. 任务结束/用户纠正时，写一条：
-   - 用户明确说的做法/纠正 → `--status verified`（写清出处）；
-   - 自己调查后、还没被确认的 → `candidate`；
-   - 需求实现完成后：解决的问题、根因、高风险怀疑点（怀疑点用 `kind: suspected-risk`，不写成已验证）。
-4. 周期性审阅 inbox：复验后移入 entries（改 status/verified 日期）；过期标 stale；冲突标 superseded。
+## 自动化边界（v0.6）
 
-## 自动化边界（v0.4）
+- **会话总结先预览后入库**（人工确认）；不自动逐轮写入。
+- **candidate** 层可由 Agent 自动合并/改写/补证据/标 superseded；**verified** 的修正可自动应用，但必须保留历史并标 `needs_review`（人工复核清除）。
+- **冲突永不自动选边**；`stale`/`superseded` 均为软删除、可回滚（history / supersede 关系）。
+- Agent 不修改其他项目的条目，只投递提案；共享关系本身由用户/Hub 维护，Agent 只能建议、不能自动加边。
+- 跨项目共享是本地 Hub 内、按显式关系生效的；默认 `shared`，敏感内容应 `private`；不联网、不自动上传。
 
-- **已有**：`pctx remember / recall / promote / reject / stale / merge`、校验、Agent 按入口 skill 主动记录/召回。
-- **DSH 插件 v0.4**：
-  - 自动召回：`agent/pre-step` → verified-only + 分数阈值 + 中文 bigram query → 注入 `agenthub-recall` 消息。
-  - 自动沉淀：`agent/turn-stopping` 只把非琐碎的顶层轮次写入 `projects/<id>/cache/curation-queue/*.json`（**不直接写 knowledge**）；8s 后（可配置）自动用 LLM curator 整理；LLM 只产出 candidate。
-  - `/agenthub curate` 和 `agenthub_curate` 工具可立即处理队列；`agenthub-review` 面板可 promote/reject/stale/merge。
-- **尚未实现**：其它 IDE 的 collector/hook（仍靠入口 skill 规则）、embedding 语义检索与反馈重排、跨项目提升。
-- `history/` 仍为空占位；`pctx retro` 是计划项。
+## 存量迁移
+
+旧条目（v0.5 前无新字段）用 `pctx migrate-knowledge [project] [--visibility shared|private]` 回填 `origin`（取所在项目）、`visibility`（默认 shared）、`topics: []`、`revision: 1`，并在改动前把旧版归档到 `knowledge/history/`。`topics` 由 Agent 按标题/触发词/正文批量赋值（如 pump、vacuum、rf、efem、alarm、ui-automation）。迁移不改正文与 status。
 
 ## 护栏
 
-- 不存密钥、口令、令牌；从会话提取要先脱敏。
-- 环境噪声不学（baseline 告警、FabConnect No Active Connection 等）。
-- 不把推测写成 verified；`suspected-risk` 必须验证后才能升级。
-- 召回是辅助；与当前代码/可复现证据冲突时，以代码和证据为准，并更新条目状态。
-- 全局经验（跨项目的通用做法）先项目内验证；提升到全局是单独动作（未来）。
+- 不存密钥、口令、令牌；从会话提取要先脱敏；敏感条目 `visibility: private`。
+- 环境噪声不学；未验证的推测只能是 `candidate` / `suspected-risk`，不得声称用户已验证。
+- 召回是辅助；与当前代码/可复现证据冲突时，以代码和证据为准，并通过整理/复核更新条目。
+- 不物理删除历史与审计（history、rejected.jsonl、reconcile.jsonl）；不绕过 `pctx edit --by ai` 直接改写 verified 条目。
+- `origin`、`topics`、`visibility` 是共享与排序的基础，新条目必须写；旧条目迁移后再开启共享。

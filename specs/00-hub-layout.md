@@ -1,6 +1,6 @@
 # 00 · Hub 目录约定
 
-版本：v0.2（2026-12-16）
+版本：v0.3（2026-12-21）
 
 ## 根
 
@@ -13,6 +13,7 @@ Hub 位置由用户选择（或通过绑定/初始化向导设置）；DSH 插�
 ```
 <hub>/
 ├─ hub.yaml                      Hub 配置
+├─ sharing.yaml                  （用户数据，可选）Hub 级项目共享关系：对称、不可传递
 ├─ seed.json                     Seed 发布清单（seedVersion / contractVersion / features）
 ├─ DEVELOPMENT.md                Agent 开发与维护手册（改 Seed 必读、必更新版本记录）
 ├─ README.md
@@ -31,7 +32,8 @@ Hub 位置由用户选择（或通过绑定/初始化向导设置）；DSH 插�
    │  ├─ project/                项目生命周期文档
    │  ├─ process/                过程文档（Agent 生成，可能过期）
    │  └─ inbox/                  待审草案
-   ├─ knowledge/                 （预留）原子经验条目 entries/ + 候选 inbox/
+   ├─ knowledge/                 经验条目：entries/（verified/stale/superseded）、inbox/（candidate）、
+   │                             history/<id>/（修订前旧版）、stats/（rejected.jsonl / reconcile.jsonl）
    ├─ scenarios/                 验收场景与断言
    ├─ evidence/                  运行证据（截图、日志摘录、报告）
    ├─ history/                   （预留）归一化历史对话
@@ -49,7 +51,8 @@ Hub 位置由用户选择（或通过绑定/初始化向导设置）；DSH 插�
 | `projects/<id>/docs/project/` | 项目生命周期文档 | 项目参考，可能过期 |
 | `projects/<id>/docs/process/` | 根因分析、调查、复盘等过程文档 | 历史结论，可能过期 |
 | `projects/<id>/docs/inbox/` | 待审草稿 | 未采纳 |
-| `projects/<id>/knowledge/` | （预留）原子经验条目：entries / inbox / 索引 | 经验（需状态与出处） |
+| `projects/<id>/knowledge/` | 经验条目：entries / inbox / history / stats；带 origin、topics、visibility、revision、needs_review | 经验（需状态与出处） |
+| `<hub>/sharing.yaml` | 项目间共享关系（对称项目对；只按直接邻居生效） | 用户配置（入共享索引；不进 Seed 包） |
 | `projects/<id>/scenarios/` | 可执行验收场景 + 断言 | 判据 |
 | `projects/<id>/evidence/` | 运行产物/证据 | 产出 |
 | `projects/<id>/cache/` | 代码索引等 | 可重建，不作正本 |
@@ -61,6 +64,7 @@ Hub 位置由用户选择（或通过绑定/初始化向导设置）；DSH 插�
 - 目录名 = 项目 ID；`project.yaml.id` 必须一致。
 - 文本使用 UTF-8。项目包内部路径相对 `<hub>/projects/<id>/`；`project.yaml.root` 用绝对路径。
 - 不存密钥、口令、令牌。
+- `sharing.yaml`、`projects/`、`knowledge/history`、`knowledge/stats` 属于用户数据：不提交到 Seed 仓库、不进入 Seed 发布包。
 - 字段与目录只做加法兼容；破坏性变更提升 `schemaVersion`。
 
 ## 文档分区

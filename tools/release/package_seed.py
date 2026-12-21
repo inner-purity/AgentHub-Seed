@@ -34,6 +34,9 @@ def should_include(path: Path) -> bool:
         return False
     if parts[0] == "projects":
         return rel.as_posix() == "projects/.gitkeep"
+    # Hub-level sharing graph is user data (project names / relationships), not Seed core.
+    if rel.as_posix() == "sharing.yaml":
+        return False
     if path.suffix.lower() in {".pyc", ".pyo", ".log", ".bak"}:
         return False
     return path.is_file()

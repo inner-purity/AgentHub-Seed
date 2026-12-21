@@ -3,6 +3,9 @@
 /projects/*
 !/projects/.gitkeep
 
+# Hub-level project sharing graph is user data, never published in the Seed repository
+/sharing.yaml
+
 # Build outputs (release assets are published through GitHub Releases, never committed)
 /dist/
 

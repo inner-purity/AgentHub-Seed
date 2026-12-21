@@ -81,6 +81,7 @@ flowchart TB
 <Hub>/
 ├── seed.json                 # Seed 发布清单、版本、契约、features
 ├── hub.yaml                  # Hub 路径配置
+├── sharing.yaml              # （用户数据，不入 Seed 包）Hub 级项目共享关系
 ├── README.md                 # 本文件：公开介绍
 ├── MAINTAINING.md            # 手动维护指南
 ├── DEVELOPMENT.md            # 给 Agent 的详细开发/版本手册
@@ -100,8 +101,11 @@ flowchart TB
         ├── card.md
         ├── docs/             # project / process / inbox
         ├── knowledge/
-        │   ├── entries/      # verified（及历史状态）
-        │   └── inbox/        # candidate
+        │   ├── entries/      # verified / stale / superseded
+        │   ├── inbox/        # candidate
+        │   ├── history/      # 每次修订前的旧版本（按 id 分目录）
+        │   └── stats/        # rejected.jsonl / reconcile.jsonl 等审计
+        ├── cache/            # 待整理队列 / 跨项目提案等可重建数据
         ├── skills/           # 项目级入口 skill
         ├── evidence/
         ├── history/
@@ -120,7 +124,8 @@ flowchart TB
    - **切换到已有 Seed**：绑定一个已有本地 Seed 目录；
    - **安装新 Seed（GitHub Releases）**：从本仓库 Release 安装到新的 Hub 目录，并可选复制旧 Hub 的 `projects/`。
 3. 在 DSH 的侧栏选择工作区；插件会按项目配置解析项目。首次使用也可在“项目绑定”里手动指定。
-4. 之后就可以在对话中使用上下文/召回/沉淀，并在 AgentHub 页面审阅知识。
+4. 之后就可以在对话中使用上下文/召回。在会话最新一轮下方点击 **“总结本次会话”**，先看可编辑预览，再一键把经验点入库为候选；整理 Agent 会自动对账合并/修正，verified 被改时标“待复核”。
+5. 在 AgentHub 页面审阅知识；在“设置 → 跨项目知识共享”用勾选矩阵配置哪些项目互为共享邻居（Hub 根 `sharing.yaml`；对称、不可传递、本项目优先）。
 
 插件会自动优先使用 DSH 自带的 Python runtime；不用单独安装 `tar`/`unzip`。完整说明见 [dsh-agenthub README](https://github.com/inner-purity/dsh-agenthub/blob/main/README.md)。
 
@@ -170,25 +175,35 @@ python3 <Hub>/tools/pctx/pctx.py --hub <Hub> card my-project
 ```text
 projects/<id>/knowledge/inbox/       candidate（线索，必须审阅）
 projects/<id>/knowledge/entries/     verified / stale / superseded 等
+projects/<id>/knowledge/history/     AI/人工修订前的旧版本（按条目 id 分目录）
+projects/<id>/knowledge/stats/       rejected.jsonl / reconcile.jsonl 等审计
 ```
+
+每条经验带 `origin`（所属项目）、`topics`（领域标签）、`visibility`（`shared` / `private`）、`revision`、`needs_review` 等字段；待复核由 `pctx review` 清除。
 
 常用命令：
 
 ```bash
-pctx remember my-project --title "..." --kind procedure --body "..."
-pctx recall my-project "关键词" --status verified
+pctx remember my-project --title "..." --kind procedure --topics pump,vacuum --visibility shared --body "..."
+pctx recall my-project "关键词" --status verified --include-shared
 pctx get my-project <id>
-pctx edit my-project <id> --title "..." --confidence high --body "..."
+pctx edit my-project <id> --title "..." --confidence high --body "..." --by ai --reason "补充边界"
+pctx review my-project <id>
 pctx promote my-project <id>
 pctx reject my-project <id>
 pctx stale my-project <id>
 pctx merge my-project <target-id> <source-id>
+pctx supersede my-project <id> --by <target-id>
+pctx link my-project <id> --related <other-id> | --conflict <other-id>
+pctx sharing [--project <id>] [--link A B | --unlink A B]
+pctx migrate-knowledge [project]            # 给旧条目回填 origin/visibility/topics/revision
 ```
 
 - 写入 `remember` 默认是 **candidate**，不会自动成为已验证。
-- 自动召回默认只注入 verified；LLM curator 只生成 candidate。
+- 自动召回默认只注入 verified；DSH 插件会按 Hub 共享关系（`sharing.yaml`）附带读取直接邻居的 `shared` 条目，**本项目优先**，邻居仅供参照，`private` 永不出项目。关系对称且不可传递。
+- `pctx edit --by ai` 修改 verified 条目时：旧版进 `history/<id>/`、`revision` 递增、`needs_review: true`。其他项目拥有的条目不能被直接修改，只能由 Agent 投递修订提案给属主项目。
+- DSH 插件 v0.6 的沉淀主路径是会话末尾的 **“总结本次会话”** 按钮：由 DSH 当前模型总结到当前为止的全部轮次，先预览再一键入库；确认后自动整理。旧的逐轮询问已退役（旧的显式 `auto` 策略仍兼容）。
 - DSH 插件“知识”页可以新增/编辑、让 AI 提建议、执行生命周期操作；AI 只填表单，保存前不落盘。
-- 每轮对话末尾可确认是否沉淀；会话策略与结果保存在 `DSH_HOME`，不写 Seed。
 
 更完整的字段、校验和状态规则见 [`specs/05-knowledge-layer.md`](specs/05-knowledge-layer.md)。
 
@@ -202,7 +217,8 @@ pctx merge my-project <target-id> <source-id>
 
 1. **备份**：备份整个 Hub 目录，至少包括 `projects/`；不要只备份 Seed core。不要依赖 Seed Release 保存用户项目。
 2. **改项目**：优先改 `projects/<id>/` 的 `project.yaml`、`card.md`、文档、skills、knowledge；然后运行 `validate` / `doctor`。
-3. **审阅知识**：候选必须经过 `promote` 或 UI 审阅才成为 verified；不要直接手改状态绕过校验。
+3. **审阅知识**：候选必须经过 `promote` 或 UI 审阅才成为 verified；不要直接手改状态绕过校验。AI 修订后标“待复核”的 verified 条目，复验后用 `pctx review` / 页面按钮清除；冲突用 `pctx link --conflict` 记录，确认后 `pctx review`。
+4. **共享关系**：`sharing.yaml` 属于 Hub 用户数据，可手改也可用 Settings / `pctx sharing --link`。只写对称的项目对；不要把它提交到 Seed 仓库或带进 Release。
 4. **改通用能力**：`specs/`、`templates/`、`adapters/`、`tools/pctx/`、`skills/`、`hub.yaml`、`seed.json`、README、DEVELOPMENT 属于 Seed 核心。
 5. **发布前检查**：`git status` 必须没有 `projects/` 用户数据；确认 `seedVersion` 和 tag 匹配；`pctx capabilities` 与 `validate` 通过。
 6. **版本**：Seed 内容更新升 `seedVersion`；改变插件依赖的结构/命令才升 `contractVersion` 并同步插件支持范围；tag 不可移动。

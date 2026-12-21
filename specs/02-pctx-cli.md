@@ -1,12 +1,12 @@
 # 02 · pctx 命令面
 
-版本：v0.5（2026-12-16）。入口：`<hub>/tools/pctx/pctx.py`，Windows 包装器 `pctx.cmd`。
+版本：v0.6（2026-12-21）。入口：`<hub>/tools/pctx/pctx.py`，Windows 包装器 `pctx.cmd`。
 
 ## 原则
 
 - 确定性：不调用 LLM、不访问网络、不依赖某个 IDE。
 - Agent 的灵活判断由 Agent 自己做；pctx 只提供稳定的“基础指令”。
-- 默认只读；写操作包括 `render`（适配入口）、`new`（项目包）、`remember` / `promote` / `reject` / `stale` / `merge`（knowledge）。
+- 默认只读；写操作包括 `render`（适配入口）、`new`（项目包）、`remember` / `edit` / `promote` / `reject` / `stale` / `merge` / `supersede` / `link` / `review`（knowledge）、`sharing`（Hub 级共享关系）、`migrate-knowledge`（旧条目字段回填）。
 - 数据走 stdout，诊断走 stderr；`--json` 输出机器可读结构。
 - 不负责“应该做什么”，只负责“事实在哪里、结构是否有效、入口是否就绪”。
 
@@ -25,7 +25,7 @@ Hub 根解析顺序：`--hub` > 环境变量 `PCTX_HOME` > 脚本所在 `<hub>/t
 Hub 根可放 `seed.json`：`seedVersion` / `contractVersion` / `minPluginVersion` / `pctxVersion` / `features`。
 `pctx capabilities --json` 返回 `pctxVersion`、`seedVersion`、`contractVersion`、`features`；DSH 插件据此决定兼容/降级，不按文件布局猜能力。没有 `seed.json` 的旧 Hub 视为 legacy。
 
-## 命令（v0.1 起，v0.5 扩展）
+## 命令（v0.1 起，v0.6 扩展）
 
 | 命令 | 作用 | JSON |
 |---|---|---|
@@ -40,14 +40,19 @@ Hub 根可放 `seed.json`：`seedVersion` / `contractVersion` / `minPluginVersio
 | `pctx doctor [id]` | validate + 检查适配入口是否已渲染、链接是否指向 Hub | 是 |
 | `pctx render <id> [--adapter <id> ...]` | 写/更新适配入口（`AGENTS.md` 托管块）和 skill 目录链接；幂等 | 是 |
 | `pctx new <id> --root <path> [--name ...] [--description ...] [--stack ...] [--adapters generic,dsh] [--no-render]` | 从 `templates/project/` 生成新项目包（P3）：自动识别技术栈、写 16 个文件、validate、render；不覆盖已有包 | 是 |
-| `pctx remember <id> --title ... --kind ... [--status candidate\|verified] [--triggers ...] [--source ...] [--body ...] [--body-file ...] [--allow-duplicate]` | 写一条经验条目（默认 candidate → `knowledge/inbox/`；verified → `knowledge/entries/`）；默认近似查重，命中返回 duplicate of；不覆盖已有 id | 是 |
-| `pctx recall <id> [query...] [--status ...] [--limit N] [--min-score N]` | 按标题/触发词/正文关键词召回；默认只含 verified + candidate（不返回 stale/superseded）；verified 排前；`--min-score` 过滤弱匹配 | 是 |
-| `pctx get <id> <kid>` | 读取单条知识：title/kind/status/confidence/triggers/source/body/file | 是 |
-| `pctx edit <id> <kid> [--title ... --kind ... --confidence ... --triggers ... --body ... --body-file ...]` | 原地编辑知识条目；保留 status；写 `updated` 日期；`confidence` 固定为 `low/medium/high/absolute`；`kind` 可为任意非空自定义类别 | 是 |
-| `pctx promote <id> <kid> [--by user\|test\|review]` | candidate inbox → verified entries；写 verified 日期、verified_by、verified_commit（git HEAD） | 是 |
+| `pctx remember <id> --title ... --kind ... [--status candidate\|verified] [--triggers ...] [--topics ...] [--visibility shared\|private] [--origin ...] [--source ...] [--body ...] [--body-file ...] [--allow-duplicate]` | 写一条经验条目（默认 candidate → `knowledge/inbox/`；verified → `knowledge/entries/`）；写 `origin`（默认当前项目）、`topics`、`visibility`（默认 shared）、`revision: 1`；默认近似查重，命中返回 duplicate of；不覆盖已有 id | 是 |
+| `pctx recall <id> [query...] [--status ...] [--limit N] [--min-score N] [--include-shared]` | 按标题/触发词/topics/正文关键词召回；默认只含 verified + candidate（不返回 stale/superseded）；`--include-shared` 额外包含共享邻居中 `visibility=shared` 的活跃条目（**本项目永远排前**；仅 1 跳；`--status stale\|superseded` 时不带共享）；JSON 带 origin/shared/topics/visibility/revision/needs_review/related/conflict_with | 是 |
+| `pctx get <id> <kid>` | 读取单条知识：title/kind/status/confidence/triggers/source/body 及 origin/topics/visibility/revision/needs_review/related/conflict_with/file | 是 |
+| `pctx edit <id> <kid> [--title ... --kind ... --confidence ... --triggers ... --topics ... --visibility ... --body ... --body-file ...] [--source-add ...] [--by user\|ai] [--reason ...] [--reviewed]` | 原地编辑知识条目；保留 status；内容变化时旧版归档到 `knowledge/history/<kid>/` 并 `revision+1`、写 updated；`confidence` 固定 low/medium/high/absolute；`kind` 可自定义；`--by ai` 且条目 verified 时自动 `needs_review: true`；`--reviewed` 清标记 | 是 |
+| `pctx promote <id> <kid> [--by user\|test\|review]` | candidate inbox → verified entries；写 verified 日期、verified_by、verified_commit（git HEAD）；清 needs_review | 是 |
 | `pctx reject <id> <kid>` | 删除 inbox 中 candidate；记 `knowledge/stats/rejected.jsonl` 审计 | 是 |
 | `pctx stale <id> <kid>` | 标 stale，并移到 entries | 是 |
-| `pctx merge <id> <target> <source...>` | 将 source 的 body/triggers/source 并入 target；source 置 superseded（superseded_by），可多源 | 是 |
+| `pctx merge <id> <target> <source...>` | 将 source 的 body/triggers/source 并入 target（target 归档+revision+1）；source 置 superseded（superseded_by），可多源；仍是机械追加，语义合并由整理 Agent 用 edit/supersede | 是 |
+| `pctx supersede <id> <kid> --by <target-id> [--reason ...]` | 软删除：status=superseded、superseded_by/at，移到 entries | 是 |
+| `pctx link <id> <kid> [--related <other>] [--conflict <other>] [--remove] [--note ...]` | 维护 related / conflict_with；写 conflict 时置 needs_review（冲突保留双方） | 是 |
+| `pctx review <id> <kid> [--note ...]` | 清除 needs_review 与 conflict_with，写 reviewed_at/by（人工复核清除） | 是 |
+| `pctx sharing [--project <id>] [--link A B] [--unlink A B]` | 读写 Hub 根 `sharing.yaml`：对称、不可传递的项目共享关系；`--link/--unlink` 校验项目存在；输出 byProject/peers/issues | 是 |
+| `pctx migrate-knowledge [id] [--visibility shared\|private] [--dry-run]` | 给旧条目回填 origin/visibility/topics/revision，并把旧版归档到 history；不改正文与 status | 是 |
 
 ### 示例
 

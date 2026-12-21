@@ -6,7 +6,7 @@
 
 **文档分工：** [README.md](README.md) 是 GitHub 公开介绍与使用；[MAINTAINING.md](MAINTAINING.md) 是 Hub 维护者的手动维护指南；本文件是 Agent / 开发者的完整设计、版本历史与维护规则。
 
-最后更新：2026-12-18 · 当前 Seed `0.6.4` · `contractVersion 2` · 插件 `0.5.9`。
+最后更新：2026-12-21 · 当前 Seed `0.7.0` · `contractVersion 2` · pctx `0.6.0` · 插件 `0.6.0`。
 
 ---
 
@@ -39,7 +39,8 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 ```
 <Hub>/
 ├─ hub.yaml                 Hub 配置（paths/defaults）
-├─ seed.json                发布清单：seedVersion / contractVersion / minPluginVersion / features
+├─ sharing.yaml             （用户数据）Hub 级项目共享关系：对称、不可传递
+├─ seed.json                发布清单：seedVersion / contractVersion / minPluginVersion / features / license
 ├─ AGENTS.md                在 Hub 根工作的 Agent 入口（指向本文件与维护规则）
 ├─ DEVELOPMENT.md           ← 本文件（Seed 自带，供 Agent 开发维护）
 ├─ README.md
@@ -51,7 +52,7 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 ├─ skills/agenthub-bootstrap 项目接入 skill
 └─ projects/<id>/           用户/项目数据（Seed 升级不得覆盖、不得发布）
    ├─ project.yaml / card.md / docs/ / knowledge/ / evidence/ / scenarios/ / tools/ / cache/
-   └─ knowledge/{entries,inbox,stats}
+   └─ knowledge/{entries,inbox,history,stats}  + cache/{reconcile-queue.json,reconcile-proposals.json}
 ```
 
 ### `seed.json` 与兼容契约
@@ -74,7 +75,7 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 
 ---
 
-## 3. 已经实现的东西（截至 2026-12-16）
+## 3. 已经实现的东西（截至 2026-12-21）
 
 ### 3.1 pctx 核心
 - 基础：`list / show / resolve / card / adapters / search / validate / doctor / render / new`。
@@ -105,6 +106,39 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 - `pctx validate/doctor <project-id>`：一般只应剩项目自己的 warning（例如未验证的 build 命令）。
 
 ---
+
+### 3.5 v0.6 会话级知识沉淀与自动整理（2026-12-21）
+
+**要解决的问题**：逐轮沉淀只看到当轮，越早的轮次越不完整；同一会话不断长出相似但不全的 KEY；curator 只看得到前 30 条旧知识的标题，规则是“旧条目已覆盖就返回空”，新补充/修正会被丢弃；`merge` 只是把正文机械追加，不做关系判断；`source` 没有轮次锚点；跨项目只能复制或手工搬运。
+
+**三条主线（用户确认）**
+
+1. **会话级总结（人工触发、预览后入库）**
+   - DSH 插件在会话最新一轮下方的 `conversation.chat.turnTail` 槽位提供“AgentHub 会话经验”卡片（`SessionSummaryTail` → slot id `agenthub-session-summary`）：总结本次会话 / 总结新增对话 / 重新总结全部。
+   - Host 通过 DSH `sessionQuery.readSession(sessionId)` 读取 `session` header（cwd）与 `events`：`turn/start`、`user/message`（只取 `source.kind === 'user'`）、`assistant/message`。**每轮只保留最后一条 assistant 文本**（中间工具往返不入上下文），user 2600 / assistant 5200 字截断；按 turn 号组装成 `### 第 N 轮` 文本。长会话先用分块摘要压缩（约 14k 字/块，单轮最多 16 块、2 轮）。
+   - 模型路由：live agent 的 `requestContext` → 事件的 `request/context` 或 `request/header` → `lastModelRoute`；统一走 `callModelText`。
+   - 输出严格 JSON：`summary` + `entries[{title,kind,body,triggers,topics,confidence,visibility,turns}]`。粒度是“可独立召回/判断真伪的结论、流程、根因、边界”，不是每轮一条；简单问答返回空。
+   - 预览存在 host 内存 `sessionSummaryDrafts`（按 token + sessionId 校验），可勾选、编辑、改可见性；确认后逐条 `pctx remember --status candidate --topics --visibility --origin --allow-duplicate --source session:<sid>#tA-tB --source auto:session-summary`。未确认不写盘。
+   - 每个会话游标在 `%DSH_HOME%/agenthub-sessions.json` 的 `sessions[<id>].summary = {lastSeq,lastTurn,entryIds,summaryText,updatedAt,mode}`。默认增量；首次或“重新总结全部”为全量。`pendingNew` 由会话最后的 seq 与 `lastSeq` 比较。
+   - 旧的逐轮 `ask` 卡片退役；`agent/turn-stopping` 默认 off，仅显式 `policy: auto` 的旧会话继续走旧 `curation-queue` / curator。
+   - 迁移：已有条目的 `origin`/`visibility`/`revision`/`topics` 用 `pctx migrate-knowledge` 回填；topics 由 Agent 按内容批量赋值；旧版归档到 `knowledge/history/`。
+
+2. **自动整理（对账器，不是 append merge）**
+   - 会话总结确认后把 candidate ids 写入 `projects/<id>/cache/reconcile-queue.json`，`scheduleReconcile` 延迟异步；也可手动“立即整理”或 `/agenthub organize`。
+   - `runReconcileForProject` 先处理 `cache/reconcile-proposals.json`（跨项目提案），再逐候选 `pctx get` + `recall --include-shared` 取相关旧条目 → `RECONCILE_SYSTEM` 输出 `{relation,note,ops[]}`；ops：`update` / `supersede` / `stale` / `link` / `conflict` / `propose`。
+   - 应用规则：写入目标必须是当前项目拥有（origin=当前项目）；字段白名单；`pctx edit --by ai` 对 verified 自动归档旧版 + `revision+1` + `needs_review: true`；`pctx review` 清除；`supersede` 软删除；冲突保留双方并置 needs_review；其他项目条目只能 `propose`，提案由属主项目处理。
+   - 每次整理写 `knowledge/stats/reconcile.jsonl`。候选仅成功处理后移除；模型失败保留队列；只有有进展才继续下一批，避免失败风暴；per-project 锁。
+   - 定时：`%DSH_HOME%/agenthub-settings.json` 的 `reconcileIntervalHours`（0/6/12/24/168，默认 0）；30 分钟 tick 检查到期；启动后补跑队列。只在 DSH 运行期间生效。
+
+3. **Hub 级共享关系图（不是全局通用库）**
+   - `sharing.yaml` 在 Hub 根：`schemaVersion: 1`，`shares: [[a,b], ...]`；**对称、只按 1 跳直接邻居、不可传递**；由用户在 Settings 勾选矩阵或 `pctx sharing --link/--unlink` 维护。
+   - 条目新增 `origin`（属主）、`topics`（领域标签）、`visibility`（shared/private，默认 shared）。共享 = 读取可见性，不复制、不建池；`private` 不出项目。
+   - `recall --include-shared` 仅在需要时返回直接邻居的 shared 活跃条目；**本项目永远优先**；`--status stale|superseded` 时不带共享。自动召回/工具/命令/页面都使用该规则并标注来源。
+   - 跨项目修改只能是提案；属主项目应用。不要放开“其他项目直接 edit”的口子，否则会绕过共享读权限与桥接泄漏约束。
+
+**不变的护栏**：candidate 只是线索；verified 被 AI 修正必须保留历史并待复核；冲突不自动选边；不物理删除历史/审计；不存密钥；共享默认 shared、敏感 private；不自动上传。
+
+**验证基线**：`tools/pctx/test_pctx_v06.py`（4 项）；隔离 `DSH_HOME` 的 Host harness（总结→预览→入库→整理→history/needs_review；共享不可传递+本地优先；跨项目提案由属主应用；定时设置）；真实 DSH reload 后在临时项目会话走通全链路并清理测试数据。证据记录在用户项目证据目录，不进 Seed 仓库。
 
 ## 4. 关键设计决定与经验教训（防止下个 Agent 走回头路）
 
@@ -147,6 +181,7 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 | 2026-12-18 | 0.6.2（同版修订） | 0.5.5 | 日志编码修复：`agenthub.log` 改为 UTF-8 with BOM（Windows PowerShell 5.1/旧编辑器正常显示中文），已有日志在下次写入时补 BOM；子进程 stdout/stderr 改为先严格 UTF-8 解码、失败回退 GB18030/GBK/Windows-1252，避免 Python/系统中文错误（如缺 PyYAML）乱码；日志字段上限提升至 4000 字符并保留完整错误摘要，确保用户能看到根因 |
 | 2026-12-18 | 0.6.3 | 0.5.6 | 公开文档重构：插件 `README.md` 改为 GitHub 展示页（定位、功能、架构/Seed 关系图、DSH 使用、目录、运行环境、配置摘要、数据安全、交叉链接），新增 `MAINTAINING.md` 承载代码地图、路由/hooks、完整配置、日志/备份、发布与维护规则；Seed `README.md` 改为公开介绍（pctx 原理、插件/Seed 关系图、目录、快速开始、经验层、手动维护摘要），新增 `MAINTAINING.md` 承载手动维护流程；`DEVELOPMENT.md` 保留深层设计与版本手册并补文档分工；插件包纳入 `MAINTAINING.md`；Python 最低版本统一为 3.9+ |
 | 2026-12-18 | 0.6.4 | 0.5.9 | 许可与插件入口文案：两仓库统一采用 MIT License，新增根 `LICENSE`（package.json/seed.json 声明 license 字段）；Seed README 增加 License badge 与 MIT section，MAINTAINING 补 License；插件 README 开头改为“AgentHub 在 DeepSeek Harness 里的插件”并先引流到 AgentHub 再展开介绍，去掉文件先行表述；插件包把 LICENSE 纳入发布文件 |
+| 2026-12-21 | 0.7.0 | 0.6.0 | 会话级知识沉淀与自动整理：会话末尾按钮总结到当前（游标增量/全量、长会话压缩、可编辑预览、一键入库 candidate、证据锚点）；自动整理 Agent 对账（update/supersede/stale/link/conflict/propose，verified 修订保留 history 并标 needs_review，journal）；Hub 级 sharing.yaml 共享关系（对称、不可传递，origin/topics/visibility，本项目优先，跨项目只读+提案）；pctx 0.6.0（remember/edit 新字段、历史归档、supersede/link/review/sharing/migrate-knowledge、recall --include-shared）；旧条目迁移 + 插件 Settings 新 UI |
 
 > 之后每次对外发布 Seed 必须更新 `seed.json` 的 `seedVersion` 并在 Release/Tag 说明中列出变更，同时在本表追加一行。
 
@@ -154,12 +189,13 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 
 ## 6. 下一步优化待办
 
-- 为 Seed 仓库建立 GitHub/Gitee 发布源与 Release/Tag；把 URL 填到插件 `seedSources` 并测试真实网络下载。（目前默认源 URL 为空）
+- GitHub 仓库/Release 已建立；可选的 Gitee / GitHub Pages 镜像、更强的断网/限流回退。
 - 已绑定 Hub 的 **Seed 核心升级/迁移执行器**（备份、保留 `projects/`、按需迁移脚本）；目前只有初始化/绑定/兼容检查。
 - 自动检查新 Seed 版本 / 更新提示。
-- 语义/embedding 召回、反馈重排、查询评测（当前仍是词法 + 阈值）。
-- 其它 IDE 适配器 / collector；MCP 适配；跨项目知识提升。
-- `pctx retro` / `history/` 仍未实现。
+- 语义/embedding 召回、反馈重排、查询评测（当前仍是词法 + 阈值；跨项目共享 v0.6 已用显式关系图实现，可再考虑按 topic 的边过滤与共享图可视化）。
+- 其它 IDE 适配器 / collector；MCP 适配；跨 Hub / 团队共享（需权限与同步设计，v0.6 明确不做）。
+- `pctx retro` / 归一化 `history/` 仍未实现；知识历史版本浏览/一键回滚 UI 未做（history 已落盘）。
+- 自动整理的可配置强度（例如是否自动把 candidate 升为 verified）未做；当前永不自动变为“用户已验证”。
 
 ---
 

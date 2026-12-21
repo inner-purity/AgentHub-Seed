@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""pctx - AgentHub 的确定性项目上下文 CLI (v0.5).
+"""pctx - AgentHub 的确定性项目上下文 CLI (v0.6).
 
 不调用 LLM、不访问网络。读命令只读；写命令：render（适配入口）、new（项目包）、
-remember/promote/reject/stale/merge（knowledge）。
+remember/edit/promote/reject/stale/merge/supersede/link/review（knowledge）、
+sharing（Hub 级项目共享关系）、migrate-knowledge（旧条目字段回填）。
 """
 
 from __future__ import annotations
@@ -37,10 +38,25 @@ STATUSES = ("active", "paused", "archived")
 KNOWLEDGE_KINDS = ("procedure", "pitfall", "decision", "requirement", "suspected-risk")
 KNOWLEDGE_CONFIDENCES = ("low", "medium", "high", "absolute")
 KNOWLEDGE_STATUSES = ("candidate", "verified", "stale", "superseded")
+KNOWLEDGE_VISIBILITIES = ("shared", "private")
 REQUIRED = ("schemaVersion", "id", "name", "status", "root", "docs")
 SEARCH_EXT = {".md", ".markdown", ".txt", ".yaml", ".yml", ".json"}
-PCTX_VERSION = "0.5.0"
+PCTX_VERSION = "0.6.0"
 SEED_CONTRACT_VERSION = 2
+KNOWLEDGE_FEATURES = [
+    "knowledge.meta.origin",
+    "knowledge.meta.topics",
+    "knowledge.meta.visibility",
+    "knowledge.revision",
+    "knowledge.revise",
+    "knowledge.supersede",
+    "knowledge.link",
+    "knowledge.conflict",
+    "knowledge.review-pending",
+    "knowledge.recall.shared",
+    "knowledge.sharing",
+    "knowledge.migrate",
+]
 PCTX_FEATURES = [
     "project.list", 
     "project.show", 
@@ -62,6 +78,7 @@ PCTX_FEATURES = [
     "knowledge.edit", 
     "knowledge.assist",
     "knowledge.custom-kind",
+    *KNOWLEDGE_FEATURES,
 ]
 
 
@@ -511,6 +528,19 @@ def validate_project(hub: Hub, pid: str) -> list:
                         add("error", "knowledge.required", f"缺少字段 {req}: {f.relative_to(pdir)}")
                 if fm.get("status") not in KNOWLEDGE_STATUSES:
                     add("error", "knowledge.status", f"未知 status {fm.get('status')!r}: {f.relative_to(pdir)}")
+                vis = fm.get("visibility")
+                if vis is not None and vis not in KNOWLEDGE_VISIBILITIES:
+                    add("error", "knowledge.visibility", f"未知 visibility {vis!r}: {f.relative_to(pdir)}")
+                if not str(fm.get("origin") or "").strip():
+                    add("warning", "knowledge.origin", f"缺少 origin（共享/迁移需要）: {f.relative_to(pdir)}")
+                elif str(fm.get("origin")).strip() != pid:
+                    add("warning", "knowledge.origin", f"origin={fm.get('origin')!r} 与所在项目 {pid} 不一致: {f.relative_to(pdir)}")
+                if "topics" not in fm:
+                    add("warning", "knowledge.topics", f"缺少 topics 领域标签: {f.relative_to(pdir)}")
+                if fm.get("needs_review"):
+                    add("warning", "knowledge.needs_review", f"AI 修订后待复核: {f.relative_to(pdir)}")
+                if fm.get("conflict_with"):
+                    add("warning", "knowledge.conflict", f"存在未裁决冲突: {f.relative_to(pdir)}")
                 kid = str(fm.get("id") or f.stem)
                 if kid in seen_ids:
                     add("error", "knowledge.duplicate", f"id 重复 {kid}: {f.relative_to(pdir)} 与 {seen_ids[kid]}")
@@ -612,8 +642,15 @@ def cmd_validate(hub: Hub, args) -> int:
         results.append({"project": pid, "ok": ok, "issues": issues})
         if not args.json:
             _print_issues(pid, issues)
+    sharing_issues = validate_sharing(hub)
+    if any(i.get("level") == "error" for i in sharing_issues):
+        all_ok = False
     if args.json:
-        print(dumps({"ok": all_ok, "projects": results}))
+        print(dumps({"ok": all_ok, "projects": results, "sharing": sharing_issues}))
+    elif sharing_issues:
+        print("sharing:")
+        for issue in sharing_issues:
+            print(f"  [{issue['level']}] {issue['code']}: {issue['message']}")
     return 0 if all_ok else 1
 
 
@@ -937,6 +974,32 @@ def _knowledge_files(pdir: Path):
             yield sub, f
 
 
+def _as_str_list(value):
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    if isinstance(value, (list, tuple)):
+        return [str(x) for x in value if str(x).strip()]
+    return []
+
+
+def _normalize_topics(value):
+    """Normalise domain tags: lower-case latin, dedupe, bounded count."""
+    if isinstance(value, str):
+        raw = re.split(r"[,，;；]", value)
+    elif isinstance(value, (list, tuple)):
+        raw = [str(x) for x in value]
+    else:
+        raw = []
+    out = []
+    for item in raw:
+        t = re.sub(r"\s+", "-", str(item).strip().lower()).strip("-_,;，；")
+        if t and t not in out:
+            out.append(t)
+    return out[:12]
+
+
 def _knowledge_record(sub: str, path: Path):
     text = read_text(path)
     fm = _frontmatter(text)
@@ -954,6 +1017,13 @@ def _knowledge_record(sub: str, path: Path):
     sources = fm.get("source") or []
     if isinstance(sources, str):
         sources = [sources]
+    visibility = str(fm.get("visibility") or "shared").strip().lower()
+    if visibility not in KNOWLEDGE_VISIBILITIES:
+        visibility = "shared"
+    try:
+        revision = max(1, int(fm.get("revision") or 1))
+    except (TypeError, ValueError):
+        revision = 1
     return {
         "id": str(fm.get("id") or path.stem),
         "title": str(fm.get("title") or ""),
@@ -966,15 +1036,77 @@ def _knowledge_record(sub: str, path: Path):
         "sub": sub,
         "body": body,
         "frontmatter": fm,
+        "origin": str(fm.get("origin") or ""),
+        "topics": _normalize_topics(fm.get("topics")),
+        "visibility": visibility,
+        "revision": revision,
+        "needs_review": bool(fm.get("needs_review")),
+        "related": _as_str_list(fm.get("related")),
+        "conflict_with": _as_str_list(fm.get("conflict_with")),
     }
+
+
+def _knowledge_history_dir(pdir: Path) -> Path:
+    return pdir / "knowledge" / "history"
+
+
+def _archive_knowledge_version(pdir: Path, rec: dict) -> str:
+    """Copy the current file into knowledge/history/<id>/ before changing it."""
+    src = rec["path"]
+    if not src.is_file():
+        return ""
+    hidir = _knowledge_history_dir(pdir) / rec["id"]
+    hidir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    rev = int((rec["frontmatter"] or {}).get("revision") or 1)
+    dest = hidir / f"r{rev}-{ts}.md"
+    dest.write_bytes(src.read_bytes())
+    return dest.relative_to(pdir).as_posix()
+
+
+def _knowledge_brief(r: dict, score=None, origin=None, shared=None):
+    item = {
+        "id": r["id"], "title": r["title"], "kind": r["kind"], "status": r["status"],
+        "confidence": r["confidence"], "triggers": r["triggers"], "source": r["source"],
+        "body": r["body"], "topics": r["topics"], "visibility": r["visibility"],
+        "origin": r.get("origin") or origin or "",
+        "revision": r["revision"], "needs_review": r["needs_review"],
+        "related": r["related"], "conflict_with": r["conflict_with"],
+    }
+    if score is not None:
+        item["score"] = score
+    if origin is not None:
+        item["shared"] = bool(shared)
+    return item
 
 
 def cmd_recall(hub: Hub, args) -> int:
     pdir, _ = hub.load_project(args.project)
+    include_shared = bool(getattr(args, "include_shared", False))
+    # Stale/superseded are project history; cross-project recall only covers
+    # active entries so explicit historical queries never leak retired notes.
+    if include_shared and args.status in (None, "verified", "candidate"):
+        sources = [(args.project, pdir, False)]
+        for peer in peers_for(hub, args.project):
+            if peer == args.project:
+                continue
+            pp = hub.projects_dir / peer
+            if (pp / "project.yaml").is_file():
+                sources.append((peer, pp, True))
+    else:
+        sources = [(args.project, pdir, False)]
     recs = []
-    for sub, f in _knowledge_files(pdir):
-        rec = _knowledge_record(sub, f)
-        if rec:
+    for origin, odir, is_shared in sources:
+        for sub, f in _knowledge_files(odir):
+            rec = _knowledge_record(sub, f)
+            if not rec:
+                continue
+            if is_shared and rec["visibility"] != "shared":
+                continue
+            rec = dict(rec)
+            rec["origin"] = rec["origin"] or origin
+            rec["_source_project"] = origin
+            rec["_shared"] = is_shared
             recs.append(rec)
     if args.status:
         recs = [r for r in recs if r["status"] == args.status]
@@ -985,9 +1117,9 @@ def cmd_recall(hub: Hub, args) -> int:
     terms = [t for t in q.split() if t]
     scored = []
     status_rank = {"verified": 0, "candidate": 1, "stale": 2, "superseded": 3}
-    conf_rank = {"high": 0, "medium": 1, "low": 2}
+    conf_rank = {"high": 0, "medium": 1, "low": 2, "absolute": -1}
     for r in recs:
-        hay_name = (r["title"] + " " + " ".join(r["triggers"])).lower()
+        hay_name = (r["title"] + " " + " ".join(r["triggers"]) + " " + " ".join(r["topics"])).lower()
         hay_body = (r["body"] + " " + r["id"] + " " + r["kind"]).lower()
         if terms:
             score = 0
@@ -1006,28 +1138,32 @@ def cmd_recall(hub: Hub, args) -> int:
         if args.min_score is not None and score < args.min_score:
             continue
         scored.append((score, r))
-    scored.sort(key=lambda x: (-x[0], status_rank.get(x[1]["status"], 9),
+    # Project context comes first: every local hit outranks any shared hit.
+    # Ties inside a tier use match score and knowledge quality.
+    scored.sort(key=lambda x: (bool(x[1].get("_shared")), -x[0], status_rank.get(x[1]["status"], 9),
                                conf_rank.get(x[1]["confidence"], 9), x[1]["title"].lower()))
     if args.limit:
         scored = scored[: args.limit]
     if args.json:
         out = []
         for score, r in scored:
-            out.append({
-                "id": r["id"], "title": r["title"], "kind": r["kind"], "status": r["status"],
-                "confidence": r["confidence"], "triggers": r["triggers"], "source": r["source"],
-                "file": r["path"].relative_to(pdir).as_posix(), "body": r["body"], "score": score,
-            })
+            out.append(_knowledge_brief(r, score, r["_source_project"], r["_shared"]))
         print(dumps(out))
         return 0
     if not scored:
         print("(no knowledge matches)")
         return 0
     for score, r in scored:
-        rel = r["path"].relative_to(pdir).as_posix()
-        print(f"{r['id']}  [{r['status']} / {r['confidence']} / {r['kind']}]  {r['title']}")
+        rel = (f"{r['_source_project']}/{r['path'].name}" if r["_shared"]
+               else r["path"].relative_to(pdir).as_posix())
+        tag = f" · 共享自 {r['_source_project']}" if r["_shared"] else ""
+        print(f"{r['id']}  [{r['status']} / {r['confidence']} / {r['kind']}]{tag}  {r['title']}")
         if r["triggers"]:
             print("  triggers: " + ", ".join(r["triggers"]))
+        if r["topics"]:
+            print("  topics: " + ", ".join(r["topics"]))
+        if r["needs_review"]:
+            print("  needs-review: true")
         print("  file: " + rel)
         snippet = " ".join(r["body"].split())
         if snippet:
@@ -1045,6 +1181,10 @@ def cmd_get(hub: Hub, args) -> int:
         "id": rec["id"], "title": rec["title"], "kind": rec["kind"],
         "status": rec["status"], "confidence": rec["confidence"],
         "triggers": rec["triggers"], "source": rec["source"], "body": rec["body"],
+        "origin": rec["origin"] or args.project, "topics": rec["topics"],
+        "visibility": rec["visibility"], "revision": rec["revision"],
+        "needs_review": rec["needs_review"], "related": rec["related"],
+        "conflict_with": rec["conflict_with"],
         "file": rec["path"].relative_to(pdir).as_posix(),
     }
     if args.json:
@@ -1062,6 +1202,7 @@ def cmd_edit(hub: Hub, args) -> int:
     if not rec:
         raise CtxError(f"未知知识条目: {args.id}")
     fm = dict(rec["frontmatter"] or {})
+    today = datetime.date.today().isoformat()
     title = str(args.title).strip() if args.title is not None else rec["title"]
     if not title:
         raise CtxError("title 不能为空")
@@ -1084,21 +1225,71 @@ def cmd_edit(hub: Hub, args) -> int:
         body = read_text(path)
     else:
         body = rec["body"]
+    topics = _normalize_topics(args.topics) if args.topics is not None else list(rec["topics"])
+    visibility = str(args.visibility).strip().lower() if args.visibility is not None else rec["visibility"]
+    if visibility not in KNOWLEDGE_VISIBILITIES:
+        raise CtxError(f"未知 visibility: {visibility}（只允许 {', '.join(KNOWLEDGE_VISIBILITIES)}）")
+    sources = list(rec["source"])
+    for s in (getattr(args, "source_add", None) or []):
+        s = str(s).strip()
+        if s and s not in sources:
+            sources.append(s)
+    original_triggers = rec["triggers"]
+    content_changed = any([
+        title != rec["title"], kind != rec["kind"], confidence != rec["confidence"],
+        triggers != original_triggers, topics != rec["topics"],
+        visibility != rec["visibility"], body.strip() != rec["body"].strip(),
+        sources != rec["source"],
+    ])
+    history = ""
+    if content_changed:
+        history = _archive_knowledge_version(pdir, rec)
+        fm["revision"] = int(fm.get("revision") or 1) + 1
+        fm["updated"] = today
     fm["title"] = title
     fm["kind"] = kind
     fm["confidence"] = confidence
     fm["triggers"] = triggers
-    fm["updated"] = datetime.date.today().isoformat()
+    fm["topics"] = topics
+    fm["visibility"] = visibility
+    fm["source"] = sources
+    fm["origin"] = rec["origin"] or args.project
+    if int(fm.get("revision") or 1) < 1:
+        fm["revision"] = 1
+    by = str(getattr(args, "by", "user") or "user")
+    reason = str(getattr(args, "reason", "") or "").strip()
+    if content_changed and by == "ai":
+        fm["revised_by"] = "ai"
+        fm["revised_at"] = today
+        if rec["status"] == "verified":
+            fm["needs_review"] = True
+            fm["review_requested_at"] = today
+            if reason:
+                fm["review_note"] = reason[:800]
+    if getattr(args, "reviewed", False):
+        fm.pop("needs_review", None)
+        fm["reviewed_at"] = today
+        fm["reviewed_by"] = "user"
+        if reason:
+            fm["review_note"] = reason[:800]
     _write_knowledge(rec["path"], fm, body)
     data = {
         "ok": True, "id": rec["id"], "status": rec["status"], "title": title,
         "kind": kind, "confidence": confidence, "triggers": triggers,
-        "updated": fm["updated"], "file": rec["path"].relative_to(pdir).as_posix(),
+        "topics": topics, "visibility": visibility, "sources": sources,
+        "revision": int(fm.get("revision") or 1),
+        "needs_review": bool(fm.get("needs_review")),
+        "changed": bool(content_changed), "history": history,
+        "updated": fm.get("updated", rec["frontmatter"].get("updated", "")),
+        "file": rec["path"].relative_to(pdir).as_posix(),
     }
     if args.json:
         print(dumps(data))
     else:
-        print(f"updated: {data['id']}  [{data['status']} / {data['confidence']} / {data['kind']}]  {title}")
+        tag = f" (revision {data['revision']})" if content_changed else ""
+        print(f"updated: {data['id']}  [{data['status']} / {data['confidence']} / {data['kind']}]{tag}  {title}")
+        if data["needs_review"]:
+            print("needs-review: true")
     return 0
 
 
@@ -1169,6 +1360,11 @@ def cmd_remember(hub: Hub, args) -> int:
     confidence_clean = str(args.confidence).strip()
     if confidence_clean not in KNOWLEDGE_CONFIDENCES:
         raise CtxError(f"未知 confidence: {confidence_clean}（只允许 {', '.join(KNOWLEDGE_CONFIDENCES)}）")
+    topics = _normalize_topics(getattr(args, "topics", "") or "")
+    visibility = str(getattr(args, "visibility", "shared") or "shared").strip().lower()
+    if visibility not in KNOWLEDGE_VISIBILITIES:
+        raise CtxError(f"未知 visibility: {visibility}（只允许 {', '.join(KNOWLEDGE_VISIBILITIES)}）")
+    origin = str(getattr(args, "origin", "") or args.project).strip() or args.project
     fm = {
         "id": kid,
         "title": title_clean,
@@ -1179,6 +1375,10 @@ def cmd_remember(hub: Hub, args) -> int:
         "source": sources,
         "created": today,
         "verified": today if args.status == "verified" else "",
+        "origin": origin,
+        "topics": topics,
+        "visibility": visibility,
+        "revision": 1,
     }
     text = "---\n" + yaml.safe_dump(fm, allow_unicode=True, sort_keys=False).rstrip() + "\n---\n\n" + body + "\n"
     dest = (kdir / ("inbox" if args.status == "candidate" else "entries")) / f"{kid}.md"
@@ -1187,7 +1387,8 @@ def cmd_remember(hub: Hub, args) -> int:
     write_text(dest, text)
 
     if args.json:
-        print(dumps({"ok": True, "id": kid, "status": args.status, "path": str(dest)}))
+        print(dumps({"ok": True, "id": kid, "status": args.status, "origin": origin,
+                     "visibility": visibility, "topics": topics, "path": str(dest)}))
     else:
         print(f"remembered: {kid} [{args.status} / {args.kind}] -> {dest}")  # kind may be custom
         print("next: pctx recall %s <关键词>；候选条目请在确认/复验后移入 entries 并更新 status" % args.project)
@@ -1213,6 +1414,8 @@ def cmd_promote(hub: Hub, args) -> int:
     fm["status"] = "verified"
     fm["verified"] = today
     fm["verified_by"] = getattr(args, "by", "user")
+    fm.pop("needs_review", None)
+    fm["reviewed_at"] = today
     commit = _git_head_of_project(man)
     if commit:
         fm["verified_commit"] = commit
@@ -1299,6 +1502,9 @@ def cmd_merge(hub: Hub, args) -> int:
                 sources_fm.append(s)
     target_fm["triggers"] = triggers
     target_fm["source"] = sources_fm
+    _archive_knowledge_version(pdir, target)
+    target_fm["revision"] = int(target_fm.get("revision") or 1) + 1
+    target_fm["updated"] = datetime.date.today().isoformat()
     target_dir = pdir / "knowledge" / ("entries" if target["status"] != "candidate" else "inbox")
     target_dir.mkdir(parents=True, exist_ok=True)
     target_dest = target_dir / f"{target['id']}.md"
@@ -1320,6 +1526,283 @@ def cmd_merge(hub: Hub, args) -> int:
                      "triggers": triggers, "path": str(target_dest)}))
     else:
         print(f"merged {', '.join(source_ids)} -> {target['id']} ({target['status']})")
+    return 0
+
+
+def cmd_supersede(hub: Hub, args) -> int:
+    pdir, _ = hub.load_project(args.project)
+    rec = _require_knowledge(pdir, args.id)
+    target = _require_knowledge(pdir, args.by)
+    if target["id"] == rec["id"]:
+        raise CtxError("不能把一个条目 supersede 到它自己")
+    if target["status"] == "superseded":
+        raise CtxError(f"target 已是 superseded: {target['id']}")
+    fm = dict(rec["frontmatter"])
+    fm["status"] = "superseded"
+    fm["superseded_by"] = target["id"]
+    fm["superseded_at"] = datetime.date.today().isoformat()
+    if getattr(args, "reason", ""):
+        fm["superseded_reason"] = str(args.reason).strip()[:800]
+    entries_dir = pdir / "knowledge" / "entries"
+    entries_dir.mkdir(parents=True, exist_ok=True)
+    dest = entries_dir / f"{rec['id']}.md"
+    _write_knowledge(dest, fm, rec["body"])
+    if rec["path"] != dest:
+        rec["path"].unlink()
+    if args.json:
+        print(dumps({"ok": True, "id": rec["id"], "status": "superseded", "superseded_by": target["id"], "path": str(dest)}))
+    else:
+        print(f"superseded: {rec['id']} -> {target['id']}")
+    return 0
+
+
+def cmd_link(hub: Hub, args) -> int:
+    pdir, _ = hub.load_project(args.project)
+    rec = _require_knowledge(pdir, args.id)
+    fm = dict(rec["frontmatter"])
+    related = list(rec["related"])
+    conflicts = list(rec["conflict_with"])
+    remove = bool(getattr(args, "remove", False))
+    touched = False
+    for other in (getattr(args, "related", None) or []):
+        other = str(other).strip()
+        if not other:
+            continue
+        if remove:
+            if other in related:
+                related.remove(other)
+                touched = True
+        elif other not in related:
+            related.append(other)
+            touched = True
+    for other in (getattr(args, "conflict", None) or []):
+        other = str(other).strip()
+        if not other:
+            continue
+        if remove:
+            if other in conflicts:
+                conflicts.remove(other)
+                touched = True
+        elif other not in conflicts:
+            conflicts.append(other)
+            touched = True
+    if related:
+        fm["related"] = related
+    else:
+        fm.pop("related", None)
+    if conflicts:
+        fm["conflict_with"] = conflicts
+        fm["needs_review"] = True
+        if getattr(args, "note", ""):
+            fm["review_note"] = str(args.note).strip()[:800]
+    else:
+        fm.pop("conflict_with", None)
+    _write_knowledge(rec["path"], fm, rec["body"])
+    if args.json:
+        print(dumps({"ok": True, "id": rec["id"], "related": related, "conflict_with": conflicts,
+                     "needs_review": bool(fm.get("needs_review")), "changed": touched}))
+    else:
+        print(f"linked: {rec['id']} related={len(related)} conflict_with={len(conflicts)}")
+    return 0
+
+
+def cmd_review(hub: Hub, args) -> int:
+    pdir, _ = hub.load_project(args.project)
+    rec = _require_knowledge(pdir, args.id)
+    fm = dict(rec["frontmatter"])
+    fm.pop("needs_review", None)
+    fm.pop("conflict_with", None)
+    fm["reviewed_at"] = datetime.date.today().isoformat()
+    fm["reviewed_by"] = "user"
+    if getattr(args, "note", ""):
+        fm["review_note"] = str(args.note).strip()[:800]
+    _write_knowledge(rec["path"], fm, rec["body"])
+    if args.json:
+        print(dumps({"ok": True, "id": rec["id"], "needs_review": False,
+                     "reviewed_at": fm["reviewed_at"]}))
+    else:
+        print(f"reviewed: {rec['id']}")
+    return 0
+
+
+# --------------------------------------------------------------------------- sharing
+
+
+def _sharing_file(hub: Hub) -> Path:
+    return hub.root / "sharing.yaml"
+
+
+def load_sharing(hub: Hub) -> dict:
+    path = _sharing_file(hub)
+    if not path.is_file():
+        return {"schemaVersion": 1, "shares": []}
+    raw = load_yaml(path)
+    if not isinstance(raw, dict):
+        raise CtxError("sharing.yaml 顶层必须是映射")
+    seen = set()
+    edges = []
+    for item in raw.get("shares") or []:
+        if isinstance(item, (list, tuple)) and len(item) == 2:
+            a, b = str(item[0]).strip().lower(), str(item[1]).strip().lower()
+        elif isinstance(item, dict):
+            a, b = str(item.get("a") or item.get("from") or "").strip().lower(), str(item.get("b") or item.get("to") or "").strip().lower()
+        else:
+            raise CtxError("sharing.yaml: 每条关系必须是 [项目A, 项目B]")
+        if not a or not b:
+            raise CtxError("sharing.yaml: 共享关系包含空项目 id")
+        if a == b:
+            raise CtxError(f"sharing.yaml: 项目不能与自身共享: {a}")
+        if not ID_RE.match(a) or not ID_RE.match(b):
+            raise CtxError(f"sharing.yaml: 项目 id 不合法: [{a}, {b}]")
+        key = tuple(sorted((a, b)))
+        if key not in seen:
+            seen.add(key)
+            edges.append(list(key))
+    return {"schemaVersion": int(raw.get("schemaVersion") or 1), "shares": edges}
+
+
+def save_sharing(hub: Hub, shares: list) -> None:
+    seen = set()
+    edges = []
+    for a, b in shares:
+        key = tuple(sorted((str(a).strip().lower(), str(b).strip().lower())))
+        if key[0] == key[1] or not all(ID_RE.match(x) for x in key):
+            raise CtxError(f"共享关系不合法: {a} – {b}")
+        if key not in seen:
+            seen.add(key)
+            edges.append(list(key))
+    edges.sort()
+    text = "# AgentHub 项目级共享关系（Hub 管理）。关系对称、不可传递，只按直接邻居生效。\n"
+    text += yaml.safe_dump({"schemaVersion": 1, "shares": edges}, allow_unicode=True, sort_keys=False)
+    write_text(_sharing_file(hub), text)
+
+
+def peers_for(hub: Hub, project: str) -> list:
+    try:
+        data = load_sharing(hub)
+    except CtxError:
+        return []
+    out = []
+    for a, b in data["shares"]:
+        if a == project and b not in out:
+            out.append(b)
+        elif b == project and a not in out:
+            out.append(a)
+    return out
+
+
+def validate_sharing(hub: Hub) -> list:
+    issues = []
+    try:
+        data = load_sharing(hub)
+    except CtxError as exc:
+        issues.append({"level": "error", "code": "sharing.yaml", "message": str(exc)})
+        return issues
+    known = {p.name for p, _ in hub.projects()}
+    for a, b in data["shares"]:
+        for x in (a, b):
+            if x not in known:
+                issues.append({"level": "warning", "code": "sharing.unknown", "message": f"sharing.yaml 引用了未登记项目: {x}"})
+    return issues
+
+
+def cmd_sharing(hub: Hub, args) -> int:
+    data = load_sharing(hub)
+    shares = [tuple(x) for x in data["shares"]]
+    known = {p.name for p, _ in hub.projects()}
+    changed = False
+    for pair in (getattr(args, "link", None) or []):
+        a, b = str(pair[0]).strip().lower(), str(pair[1]).strip().lower()
+        if a == b:
+            raise CtxError("项目不能与自身共享")
+        for x in (a, b):
+            if x not in known:
+                raise CtxError(f"未知项目: {x}")
+        key = tuple(sorted((a, b)))
+        if key not in shares:
+            shares.append(key)
+            changed = True
+    for pair in (getattr(args, "unlink", None) or []):
+        a, b = str(pair[0]).strip().lower(), str(pair[1]).strip().lower()
+        key = tuple(sorted((a, b)))
+        if key in shares:
+            shares.remove(key)
+            changed = True
+    if changed:
+        save_sharing(hub, shares)
+        data = load_sharing(hub)
+        shares = [tuple(x) for x in data["shares"]]
+    by_project = {}
+    for a, b in shares:
+        by_project.setdefault(a, []).append(b)
+        by_project.setdefault(b, []).append(a)
+    result = {
+        "ok": True, "schemaVersion": data["schemaVersion"],
+        "shares": [list(x) for x in shares],
+        "byProject": {k: sorted(v) for k, v in sorted(by_project.items())},
+        "issues": validate_sharing(hub),
+    }
+    if getattr(args, "project", None):
+        pid = str(args.project).strip().lower()
+        result["project"] = pid
+        result["peers"] = sorted(by_project.get(pid, []))
+    if args.json:
+        print(dumps(result))
+    else:
+        print("共享关系（对称、不可传递，仅直接邻居）：")
+        if not shares:
+            print("  (尚未配置项目间共享关系)")
+        for a, b in shares:
+            print(f"  {a} – {b}")
+        if getattr(args, "project", None):
+            print(f"{args.project} 的共享邻居: {', '.join(result['peers']) or '(无)'}")
+        for issue in result["issues"]:
+            print(f"  [{issue['level']}] {issue['code']}: {issue['message']}")
+    return 0
+
+
+def cmd_migrate_knowledge(hub: Hub, args) -> int:
+    pids = [args.project] if getattr(args, "project", None) else [p.name for p, _ in hub.projects()]
+    changed = []
+    scanned = 0
+    for pid in pids:
+        try:
+            pdir, _ = hub.load_project(pid)
+        except CtxError:
+            raise
+        for sub, f in _knowledge_files(pdir):
+            rec = _knowledge_record(sub, f)
+            if not rec:
+                continue
+            scanned += 1
+            fm = dict(rec["frontmatter"])
+            dirty = False
+            if not str(fm.get("origin") or "").strip():
+                fm["origin"] = pid
+                dirty = True
+            if fm.get("visibility") not in KNOWLEDGE_VISIBILITIES:
+                fm["visibility"] = args.visibility
+                dirty = True
+            if "topics" not in fm:
+                fm["topics"] = []
+                dirty = True
+            if not fm.get("revision"):
+                fm["revision"] = 1
+                dirty = True
+            if not dirty:
+                continue
+            changed.append({"project": pid, "id": rec["id"]})
+            if not args.dry_run:
+                _archive_knowledge_version(pdir, rec)
+                _write_knowledge(rec["path"], fm, rec["body"])
+    result = {"ok": True, "dryRun": bool(args.dry_run), "scanned": scanned, "changed": changed}
+    if args.json:
+        print(dumps(result))
+    else:
+        verb = "would migrate" if args.dry_run else "migrated"
+        print(f"{verb} {len(changed)} of {scanned} entries")
+        for item in changed:
+            print(f"  {item['project']}: {item['id']}")
     return 0
 
 
@@ -1477,7 +1960,7 @@ def cmd_new(hub: Hub, args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="pctx",
-        description="AgentHub 项目上下文 CLI (v0.5)：不调用 LLM、不访问网络；读命令只读，写命令显式说明。",
+        description="AgentHub 项目上下文 CLI (v0.6)：不调用 LLM、不访问网络；读命令只读，写命令显式说明。",
     )
     p.add_argument("--hub", help="Hub 根目录（默认 PCTX_HOME 或脚本所在 Hub）")
     p.add_argument("--json", action="store_true", help="以 JSON 输出（支持的命令见 specs/02-pctx-cli.md）")
@@ -1522,6 +2005,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--body", default="")
     s.add_argument("--body-file", default=None)
     s.add_argument("--id", default=None)
+    s.add_argument("--topics", default="", help="逗号分隔的领域标签（如 pump,rf）")
+    s.add_argument("--visibility", choices=KNOWLEDGE_VISIBILITIES, default="shared", help="shared=对共享邻居可见；private=仅本项目")
+    s.add_argument("--origin", default=None, help="所属项目 id（默认当前项目）")
     s.add_argument("--allow-duplicate", action="store_true", help="跳过近似查重，强制写入")
     s = sub.add_parser("recall", help="按关键词召回经验条目（entries + inbox）")
     s.add_argument("project")
@@ -1529,18 +2015,25 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--limit", type=int, default=8)
     s.add_argument("--status", choices=KNOWLEDGE_STATUSES, default=None)
     s.add_argument("--min-score", type=float, default=None, help="只返回匹配分数 >= 该值的条目")
+    s.add_argument("--include-shared", action="store_true", help="同时召回 Hub 共享关系里直接邻居的 shared 条目（本项目优先）")
     s = sub.add_parser("get", help="读取单条知识（JSON 含完整 body/source/frontmatter 派生字段）")
     s.add_argument("project")
     s.add_argument("id")
-    s = sub.add_parser("edit", help="编辑已有知识条目的 title/kind/confidence/triggers/body（保留 status）")
+    s = sub.add_parser("edit", help="编辑已有知识条目（保留 status；内容变化时归档旧版并递增 revision）")
     s.add_argument("project")
     s.add_argument("id")
     s.add_argument("--title")
     s.add_argument("--kind", help="类别；可自定义文本")
     s.add_argument("--confidence", choices=KNOWLEDGE_CONFIDENCES, help="置信等级（固定选项）")
     s.add_argument("--triggers", help="逗号分隔的标签/触发词")
+    s.add_argument("--topics", help="逗号分隔的领域标签")
+    s.add_argument("--visibility", choices=KNOWLEDGE_VISIBILITIES)
     s.add_argument("--body")
     s.add_argument("--body-file")
+    s.add_argument("--source-add", action="append", default=[], help="追加上出来源（可多次）")
+    s.add_argument("--by", choices=("user", "ai"), default="user", help="ai 修改 verified 条目会自动标 needs_review")
+    s.add_argument("--reason", default="", help="修订 / 复核说明")
+    s.add_argument("--reviewed", action="store_true", help="标记为已复核（清除 needs_review）")
     s = sub.add_parser("promote", help="candidate -> verified（inbox -> entries）")
     s.add_argument("project")
     s.add_argument("id")
@@ -1555,6 +2048,30 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("project")
     s.add_argument("target")
     s.add_argument("sources", nargs="+")
+    s = sub.add_parser("supersede", help="把条目软删除并指向取代它的条目")
+    s.add_argument("project")
+    s.add_argument("id")
+    s.add_argument("--by", required=True, help="取代它的条目 id")
+    s.add_argument("--reason", default="")
+    s = sub.add_parser("link", help="建立 related / conflict 关联")
+    s.add_argument("project")
+    s.add_argument("id")
+    s.add_argument("--related", action="append", default=[], help="相关条目 id（可多次）")
+    s.add_argument("--conflict", action="append", default=[], help="与哪些条目冲突（进入待复核）")
+    s.add_argument("--remove", action="store_true", help="移除关联")
+    s.add_argument("--note", default="")
+    s = sub.add_parser("review", help="清除 needs_review，标记已复核")
+    s.add_argument("project")
+    s.add_argument("id")
+    s.add_argument("--note", default="")
+    s = sub.add_parser("sharing", help="查看/修改 Hub 级项目共享关系（对称、不可传递）")
+    s.add_argument("--project", default=None, help="只显示该项目的共享邻居")
+    s.add_argument("--link", nargs=2, action="append", default=[], metavar=("A", "B"))
+    s.add_argument("--unlink", nargs=2, action="append", default=[], metavar=("A", "B"))
+    s = sub.add_parser("migrate-knowledge", help="为旧知识条目回填 origin/visibility/revision/topics 字段")
+    s.add_argument("project", nargs="?")
+    s.add_argument("--visibility", choices=KNOWLEDGE_VISIBILITIES, default="shared")
+    s.add_argument("--dry-run", action="store_true")
     return p
 
 
@@ -1584,6 +2101,11 @@ def main(argv=None) -> int:
         "reject": cmd_reject,
         "stale": cmd_stale,
         "merge": cmd_merge,
+        "supersede": cmd_supersede,
+        "link": cmd_link,
+        "review": cmd_review,
+        "sharing": cmd_sharing,
+        "migrate-knowledge": cmd_migrate_knowledge,
     }
     try:
         hub = Hub(find_hub(args.hub))

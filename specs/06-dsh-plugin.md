@@ -43,7 +43,7 @@ DSH 侧薄适配：读 cwd → 调 `pctx` → 注入项目上下文 / 自动召�
 
 ### 4. 自动整理（对账 / 合并 / 修正）
 
-- 会话总结确认后（默认 6s 延迟）把新确认的条目 id 写入 `projects/<id>/cache/reconcile-queue.json` 并 `scheduleReconcile`。注意：整理只对账（合并/修订/关联/提案），不另外提炼或新建一份“总结”。也可在 Settings 点“立即整理”或 `/agenthub organize [project]`。
+- 会话总结确认后（默认 6s 延迟）把新确认的条目 id 写入 `projects/<id>/cache/reconcile-queue.json` 并 `scheduleReconcile`。注意：整理只对账（合并/修订/关联/提案），不另外提炼或新建一份“总结”。也可在 Settings 点「立即触发一次整理」（一次性处理所有有队列/提案的项目）或各项目行「立即整理」（只处理该项目），或 `/agenthub organize [project]`。
 - `runReconcileForProject`：先处理 `cache/reconcile-proposals.json`（跨项目提案，最多 `reconcileProposalBatch` 条），再按 `reconcileBatch`（2）处理候选。
 - 每个候选：`pctx get` 取全文 → 构造查询 → `pctx recall --include-shared --limit 10` 取相关旧条目（verified 优先）→ `RECONCILE_SYSTEM` 输出 JSON `{relation,note,ops[]}`。ops 类型：`update`、`supersede`、`stale`、`link`、`conflict`、`propose`。
 - **权限校验**：`update`/`supersede`/`stale`/`link`/`conflict` 的写入目标必须是当前项目拥有的条目（或候选）；`update` 的 `fields` 经过白名单清理（title/kind/body/triggers/topics/confidence/visibility）。跨项目条目只能 `propose`（目标项目必须是 sharing 中当前项目的直接邻居），提案写入属主项目的 proposals 队列，由属主项目整理流程用 `pctx edit --by ai` 应用。
@@ -63,7 +63,7 @@ DSH 侧薄适配：读 cwd → 调 `pctx` → 注入项目上下文 / 自动召�
 
 - 全高双栏工作台：Tab `概览 / 知识 / 设置`；知识下 `审阅 / 经验召回`。
 - 知识：审阅候选、已验证折叠列表、按标题/标签筛选、分页（每页 4）、通过/合并/拒绝/过期/标记已复核；新增/编辑（含 topics、visibility）；AI 优化讨论（只填表单，保存才写）；候选/已验证显示 origin、topics、`待复核` 标签。召回结果显示来源（本项目/共享自 X）与共享提示。
-- 设置：当前 Hub/运行环境/绑定、Seed 版本与安装切换、插件版本列表；**知识自动整理**（待整理计数、立即整理、定时频率）；**跨项目知识共享**（项目勾选矩阵）。
+- 设置：当前 Hub/运行环境/绑定、Seed 版本与安装切换、插件版本列表；**知识自动整理**（待整理计数、「立即触发一次整理」、各项目立即整理、定时频率）；**跨项目知识共享**（项目勾选矩阵）。「立即触发一次整理」只处理本轮：遍历有队列/提案的项目依次调用 `reconcile-now`，不修改定时设置；待整理 0 条时直接提示无需整理、不调用模型。
 - 路由：`state, validate, card, recall, review, knowledge-action, knowledge-create, knowledge-edit, knowledge-assist, model-options, workspace-bind, session-summary-state, session-summary-start, session-summary-confirm, session-summary-discard, reconcile-status, reconcile-now, reconcile-set-schedule, sharing-get, sharing-toggle, turn-kb-state, turn-kb-action, seed-releases, seed-install-release, plugin-releases, bootstrap, hub-state, hub-bind, hub-init`。
 - `/agenthub` 命令：`help / list / context / validate / recall / bootstrap / curate / organize [project]`。
 - 工作区手动绑定：`%DSH_HOME%/agenthub-workspaces.json`（按 Hub 分组，workspace path → project id；不写 Seed）。调度与自动召回/工具/命令均先查手动绑定再回退 cwd。

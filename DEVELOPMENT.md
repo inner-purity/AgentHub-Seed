@@ -126,7 +126,7 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
    - **v0.6.1 质量兜底**（用户反馈一次总结冒出 5-6 条、标题长、标签杂之后加）：`compactAiTitle`（去项目前缀、去日期/来源括号、冒号前主句优先、48 字符硬上限）与 `normalizeAiTags`（topics 小写去重≤3；triggers 去项目名、去与 topics 重复、去大小写/空格-连字符变体近重复、≤5）。用于 summary、整理器 update/propose 的 title/triggers/topics，以及 `agenthub_remember` 工具写库前。`sessionSummaryMaxPoints` 默认从 6 调到 3；project prompt 也加入知识风格约束。手动 UI 新建/编辑不强制截断。
 
 2. **自动整理（对账器，不是 append merge）**
-   - 会话总结确认后把 candidate ids 写入 `projects/<id>/cache/reconcile-queue.json`，`scheduleReconcile` 延迟异步；也可手动“立即整理”或 `/agenthub organize`。
+   - 会话总结确认后把 candidate ids 写入 `projects/<id>/cache/reconcile-queue.json`，`scheduleReconcile` 延迟异步；也可在 Settings 的“知识自动整理”点「立即触发一次整理」（一次性处理所有有队列/提案的项目，不改定时设置）或各项目行「立即整理」，或在命令行 `/agenthub organize`。待整理 0 条时全局按钮提示无需整理、不调用模型。
    - `runReconcileForProject` 先处理 `cache/reconcile-proposals.json`（跨项目提案），再逐候选 `pctx get` + `recall --include-shared` 取相关旧条目 → `RECONCILE_SYSTEM` 输出 `{relation,note,ops[]}`；ops：`update` / `supersede` / `stale` / `link` / `conflict` / `propose`。
    - 应用规则：写入目标必须是当前项目拥有（origin=当前项目）；字段白名单；`pctx edit --by ai` 对 verified 自动归档旧版 + `revision+1` + `needs_review: true`；`pctx review` 清除；`supersede` 软删除；冲突保留双方并置 needs_review；其他项目条目只能 `propose`，提案由属主项目处理。
    - 每次整理写 `knowledge/stats/reconcile.jsonl`。候选仅成功处理后移除；模型失败保留队列；只有有进展才继续下一批，避免失败风暴；per-project 锁。
@@ -166,6 +166,7 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 
 - 2026-12-21 · 文档：新增「发布授权规则」——日常改代码/文档不等于发布，不自行升版本号、打 tag、push 或创建 Release；等用户明确要求发布后再走发布流程（Seed DEVELOPMENT / AGENTS / MAINTAINING / README / skills / specs，插件 MAINTAINING 与 project prompt 同步）。
 - 2026-12-21 · 修复“确认后还要再审 + 两条沉淀线”：会话总结“全部入库”由写 candidate 改为 `remember` 后立即 `promote --by user` → **verified（verified_by=user）**，无需再到 AgentHub 页点“通过沉淀”；`agenthub_remember` / `agenthub_curate` 不再注册，旧逐轮 `installAutoCapture`/curator 不再安装；project prompt 禁止 Agent 自主写知识；会话总结是唯一自动写入链路，后台整理仅对账。插件 README/MAINTAINING、Seed specs 05/06、README、模板知识 README 同步。**未发布**（版本仍 0.7.1 / 0.6.1）。
+- 2026-12-24 · 设置 → 知识自动整理：标题行新增「立即触发一次整理」按钮——一次性按顺序处理所有有队列/提案的项目（调用 `reconcile-now`），不改 `reconcileIntervalHours`/定时设置；待整理 0 条时只提示无需整理、不调用模型；各项目行的「立即整理」保留；文案提示模型路由。插件 README/MAINTAINING、Seed specs/06、本文件同步。**未发布**（仍 0.7.1 / 0.6.1）。
 
 | 日期 | Seed | 插件 | 主要变化 |
 |---|---|---|---|

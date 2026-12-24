@@ -204,6 +204,7 @@ pctx migrate-knowledge [project]            # 给旧条目回填 origin/visibili
 - `pctx edit --by ai` 修改 verified 条目时：旧版进 `history/<id>/`、`revision` 递增、`needs_review: true`。其他项目拥有的条目不能被直接修改，只能由 Agent 投递修订提案给属主项目。
 - DSH 插件 v0.6 的沉淀唯一自动路径是会话末尾的 **“总结本次会话”** 按钮：由 DSH 当前模型总结到当前为止的全部轮次，先预览；点击“全部入库”即直接成为 **已验证**经验（相当于用户确认通过），不需要再到 AgentHub 页点“通过沉淀”。旧的逐轮询问、后台 curator 自动沉淀与 Agent 自主写入工具（`agenthub_remember` / `agenthub_curate`）均已退役；确认后自动整理只做对账，不再单独生成第二份知识。
 - **经验条目要少而精**：会话总结先归纳主题，默认把同一主题合并成 1 条（默认硬上限 3 条）；标题 ≤40 个字符（不写项目前缀/日期/子要点），`triggers` 2-5 个短搜索词，`topics` 1-3 个高层领域标签且不与 triggers 重复；命令、类名、参数等细节放在正文。DSH 插件对模型输出及自动整理做确定性归一化兜底。
+- **知识自动整理（已入库知识）**：DSH「设置 → 知识自动整理」作用于 `knowledge/entries` 的 verified 条目（不是待审候选）：反思（找重复/过细/矛盾/过时/缺边界）→ 知识库内校验（只依据条目正文/来源/互证）→ 融合（update/supersede/link/conflict）→ 沉淀 `kind=index` 主题总纲（只汇总已有结论、列关键明细 id）。可立即触发或定时（6/12/24/168 小时，默认关闭）。AI 修改 verified 会保留 history、revision+1、标待复核；AI 新建总纲也是 verified + `needs_review`，private 来源会让总纲为 private。日志 `knowledge/stats/organize.jsonl`；状态 `cache/knowledge-review-state.json`。入库对账（reconcile）仍由会话确认/提案自动触发，二者不要混淆。
 - DSH 插件“知识”页可以新增/编辑、让 AI 提建议、执行生命周期操作；AI 只填表单，保存前不落盘。
 
 更完整的字段、校验和状态规则见 [`specs/05-knowledge-layer.md`](specs/05-knowledge-layer.md)。

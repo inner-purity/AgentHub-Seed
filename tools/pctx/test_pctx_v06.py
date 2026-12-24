@@ -185,5 +185,29 @@ class PctxV06Tests(unittest.TestCase):
         self.assertNotIn("knowledge.topics", codes)
 
 
+    def test_remember_verified_needs_review(self):
+        r = self.run_pctx(
+            "remember", "e187", "--title", "Pump vacuum topic index", "--kind", "index",
+            "--status", "verified", "--confidence", "medium", "--triggers", "pump,vacuum",
+            "--source", "test:unit", "--body", "Index body", "--topics", "pump",
+            "--visibility", "shared", "--allow-duplicate", "--needs-review",
+            "--review-note", "AI 整理生成的主题总纲",
+        )
+        kid = r["id"]
+        self.assertTrue(r["needs_review"])
+        path = self.hub / "projects" / "e187" / "knowledge" / "entries" / f"{kid}.md"
+        self.assertTrue(path.exists())
+        fm = yaml.safe_load(path.read_text(encoding="utf-8").split("---")[1])
+        self.assertEqual(fm["status"], "verified")
+        self.assertEqual(fm["kind"], "index")
+        self.assertTrue(fm["needs_review"])
+        self.assertEqual(fm["review_note"], "AI 整理生成的主题总纲")
+        self.assertIn("knowledge.review-pending-create", self.run_pctx("capabilities")["features"])
+        self.run_pctx(
+            "remember", "e187", "--title", "Candidate cannot need review", "--kind", "procedure",
+            "--status", "candidate", "--body", "x", "--needs-review", expect=2,
+        )
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

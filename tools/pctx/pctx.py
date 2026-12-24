@@ -53,6 +53,7 @@ KNOWLEDGE_FEATURES = [
     "knowledge.link",
     "knowledge.conflict",
     "knowledge.review-pending",
+    "knowledge.review-pending-create",
     "knowledge.recall.shared",
     "knowledge.sharing",
     "knowledge.migrate",
@@ -1365,6 +1366,9 @@ def cmd_remember(hub: Hub, args) -> int:
     if visibility not in KNOWLEDGE_VISIBILITIES:
         raise CtxError(f"未知 visibility: {visibility}（只允许 {', '.join(KNOWLEDGE_VISIBILITIES)}）")
     origin = str(getattr(args, "origin", "") or args.project).strip() or args.project
+    needs_review = bool(getattr(args, "needs_review", False))
+    if needs_review and args.status != "verified":
+        raise CtxError("--needs-review 只能与 --status verified 连用")
     fm = {
         "id": kid,
         "title": title_clean,
@@ -1380,6 +1384,12 @@ def cmd_remember(hub: Hub, args) -> int:
         "visibility": visibility,
         "revision": 1,
     }
+    if needs_review:
+        fm["needs_review"] = True
+        fm["review_requested_at"] = today
+        note = str(getattr(args, "review_note", "") or "").strip()
+        if note:
+            fm["review_note"] = note[:800]
     text = "---\n" + yaml.safe_dump(fm, allow_unicode=True, sort_keys=False).rstrip() + "\n---\n\n" + body + "\n"
     dest = (kdir / ("inbox" if args.status == "candidate" else "entries")) / f"{kid}.md"
     if dest.exists():
@@ -1388,7 +1398,8 @@ def cmd_remember(hub: Hub, args) -> int:
 
     if args.json:
         print(dumps({"ok": True, "id": kid, "status": args.status, "origin": origin,
-                     "visibility": visibility, "topics": topics, "path": str(dest)}))
+                     "visibility": visibility, "topics": topics, "needs_review": needs_review,
+                     "path": str(dest)}))
     else:
         print(f"remembered: {kid} [{args.status} / {args.kind}] -> {dest}")  # kind may be custom
         print("next: pctx recall %s <关键词>；候选条目请在确认/复验后移入 entries 并更新 status" % args.project)
@@ -2009,6 +2020,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--visibility", choices=KNOWLEDGE_VISIBILITIES, default="shared", help="shared=对共享邻居可见；private=仅本项目")
     s.add_argument("--origin", default=None, help="所属项目 id（默认当前项目）")
     s.add_argument("--allow-duplicate", action="store_true", help="跳过近似查重，强制写入")
+    s.add_argument("--needs-review", action="store_true", help="配合 --status verified：AI 新建条目同时标 needs_review（知识整理生成主题总纲用）")
+    s.add_argument("--review-note", default="", help="配合 --needs-review 的待复核说明")
     s = sub.add_parser("recall", help="按关键词召回经验条目（entries + inbox）")
     s.add_argument("project")
     s.add_argument("query", nargs="*")

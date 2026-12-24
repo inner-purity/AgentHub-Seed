@@ -125,12 +125,18 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
    - 迁移：已有条目的 `origin`/`visibility`/`revision`/`topics` 用 `pctx migrate-knowledge` 回填；topics 由 Agent 按内容批量赋值；旧版归档到 `knowledge/history/`。
    - **v0.6.1 质量兜底**（用户反馈一次总结冒出 5-6 条、标题长、标签杂之后加）：`compactAiTitle`（去项目前缀、去日期/来源括号、冒号前主句优先、48 字符硬上限）与 `normalizeAiTags`（topics 小写去重≤3；triggers 去项目名、去与 topics 重复、去大小写/空格-连字符变体近重复、≤5）。用于 summary、整理器 update/propose 的 title/triggers/topics，以及 `agenthub_remember` 工具写库前。`sessionSummaryMaxPoints` 默认从 6 调到 3；project prompt 也加入知识风格约束。手动 UI 新建/编辑不强制截断。
 
-2. **自动整理（对账器，不是 append merge）**
-   - 会话总结确认后把 candidate ids 写入 `projects/<id>/cache/reconcile-queue.json`，`scheduleReconcile` 延迟异步；也可在 Settings 的“知识自动整理”点「立即触发一次整理」（一次性处理所有有队列/提案的项目，不改定时设置）或各项目行「立即整理」，或在命令行 `/agenthub organize`。待整理 0 条时全局按钮提示无需整理、不调用模型。
+2. **入库对账（reconcile；不是“知识自动整理”）**
+   - 会话总结确认后把新条目 ids 写入 `projects/<id>/cache/reconcile-queue.json`，`scheduleReconcile` 延迟异步；它只处理新条目/跨项目提案，**不是**设置页的“知识自动整理”。Settings 的「立即触发一次整理」/「立即整理」/定时与 `/agenthub organize` 已改走下方 2b 的已入库知识整理。
    - `runReconcileForProject` 先处理 `cache/reconcile-proposals.json`（跨项目提案），再逐候选 `pctx get` + `recall --include-shared` 取相关旧条目 → `RECONCILE_SYSTEM` 输出 `{relation,note,ops[]}`；ops：`update` / `supersede` / `stale` / `link` / `conflict` / `propose`。
    - 应用规则：写入目标必须是当前项目拥有（origin=当前项目）；字段白名单；`pctx edit --by ai` 对 verified 自动归档旧版 + `revision+1` + `needs_review: true`；`pctx review` 清除；`supersede` 软删除；冲突保留双方并置 needs_review；其他项目条目只能 `propose`，提案由属主项目处理。
    - 每次整理写 `knowledge/stats/reconcile.jsonl`。候选仅成功处理后移除；模型失败保留队列；只有有进展才继续下一批，避免失败风暴；per-project 锁。
-   - 定时：`%DSH_HOME%/agenthub-settings.json` 的 `reconcileIntervalHours`（0/6/12/24/168，默认 0）；30 分钟 tick 检查到期；启动后补跑队列。只在 DSH 运行期间生效。
+   - 入库对账没有独立定时器：只由会话确认/提案触发；启动时 `catchUpReconcile` 补跑遗留队列。旧 `reconcileIntervalHours` / `lastScheduledAt` 仅作为新设置键的迁移回退与兼容路由。
+
+2b. **已入库知识整理（knowledge-review，2026-12-24 按用户澄清重做）**
+   - 只读 `knowledge/entries/` 中 `status=verified` 的已入库条目（不含 candidate/stale/superseded）。`selectKnowledgeReviewBatch` 按 `reviewedAt` 最久未整理优先，受 `knowledgeReviewMaxChars`(30000)/`knowledgeReviewMaxEntries`(30) 限制；状态 `cache/knowledge-review-state.json`（lastRunAt/lastReflection/lastStats/reviewedAt）；日志 `knowledge/stats/organize.jsonl`。
+   - `KNOWLEDGE_REVIEW_SYSTEM` 产出 `{reflection, ops}`：反思（重复/过细/矛盾/过时/缺边界/可提炼总纲）→ 知识库内校验（只依据输入正文、来源与互证，不读代码、不编造输入外事实/id）→ 融合（update 综合正文 + supersede 被并条目 + link/conflict/stale）→ `create` 新建 `kind=index` 主题总纲（≤2 篇/轮，sourceIds 必须是本项目 verified id，正文只汇总已有结论并列出关键明细 id）。不删除条目。
+   - `applyReconcileOps` 扩展 `{maxOps: knowledgeReviewMaxOps, allowCreateIndex: true}`；update 仍走 `pctx edit --by ai` → history、revision+1、needs_review；create 用 `pctx remember --status verified --needs-review ...`（新 Seed flag/feature `knowledge.review-pending-create`）→ verified + needs_review。private 来源强制总纲 private；confidence 不高于最低来源；`cleanReconcileFields` 的标题/标签收敛继续生效。
+   - Settings「知识自动整理」只显示/触发此 pass：已入库 verified 数、主题总纲篇数、待复核数、上次整理时间、上次反思；全局「立即触发一次整理」遍历 `verified>0` 的项目；各项目「立即整理」只跑本项目；定时 `knowledgeReviewIntervalHours` / `lastKnowledgeReviewAt`（0/6/12/24/168，30 分钟 tick + 启动到期补跑）由 `installKnowledgeReviewScheduler` 管。无 verified 不调模型；失败不写 reviewedAt，下次可重试。路由 `knowledge-review-status/now/set-schedule`；旧 `reconcile-*` 仅兼容，UI 不再用。
 
 3. **Hub 级共享关系图（不是全局通用库）**
    - `sharing.yaml` 在 Hub 根：`schemaVersion: 1`，`shares: [[a,b], ...]`；**对称、只按 1 跳直接邻居、不可传递**；由用户在 Settings 勾选矩阵或 `pctx sharing --link/--unlink` 维护。
@@ -140,13 +146,13 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 
 **不变的护栏**：candidate 只是线索；verified 被 AI 修正必须保留历史并待复核；冲突不自动选边；不物理删除历史/审计；不存密钥；共享默认 shared、敏感 private；不自动上传。
 
-**验证基线**：`tools/pctx/test_pctx_v06.py`（4 项）；隔离 `DSH_HOME` 的 Host harness（总结→预览→入库→整理→history/needs_review；共享不可传递+本地优先；跨项目提案由属主应用；定时设置）；真实 DSH reload 后在临时项目会话走通全链路并清理测试数据。证据记录在用户项目证据目录，不进 Seed 仓库。
+**验证基线**：`tools/pctx/test_pctx_v06.py`（5 项，含 `remember --needs-review`）；隔离 `DSH_HOME` 的 Host harness（总结→预览→入库→对账→history/needs_review；共享不可传递+本地优先；跨项目提案由属主应用；知识整理 update/supersede/link/create index、private/low-confidence 继承、organize journal/state、知识整理定时；旧入库对账定时设置）；真实 DSH reload 后在临时项目会话走通全链路并清理测试数据。证据记录在用户项目证据目录，不进 Seed 仓库。
 
 ## 4. 关键设计决定与经验教训（防止下个 Agent 走回头路）
 
 1. **文件优先、项目无关、IDE 无关**：Hub 是唯一核心；插件只是薄适配；任何 Agent 都能读这些文件。
 2. **知识必须有状态**：candidate 只是线索，不能作为自动化依据；只有 verified 可直接遵循。自动召回只注入 verified 且过阈值；candidate 留审阅。
-3. **单一沉淀线，确认即采纳（2026-12-21 修订）**：唯一自动写入入口是用户确认的会话总结（“全部入库”即 `remember → promote --by user → verified`，不再需要在 AgentHub 页点第二次）；旧 turn-stopping/curator 与 Agent 自主写入工具（`agenthub_remember`/`agenthub_curate`）退役；后台整理只对账（合并/修订/关联/提案），不生成第二份总结。候选仍只能来自页面/人工等非总结入口。
+3. **单一沉淀线，确认即采纳（2026-12-21 修订）**：唯一自动写入入口是用户确认的会话总结（“全部入库”即 `remember → promote --by user → verified`，不再需要在 AgentHub 页点第二次）；旧 turn-stopping/curator 与 Agent 自主写入工具（`agenthub_remember`/`agenthub_curate`）退役；会话确认后的入库对账只对账（合并/修订/关联/提案），不生成第二份总结。已入库知识的复盘/校验/融合/总纲是独立的 **知识自动整理**（knowledge review，定时/立即触发，见 3.5-2b），不是候选对账。候选仍只能来自页面/人工等非总结入口。
 4. **查重双条件**：先只看标题相似会误杀；现在要求 body 证据（body≥0.88 或 title≥0.80 且 body≥0.55 或 title≥0.95 且 body≥0.45）。
 5. **不内置 Seed**：Seed 从 GitHub/Gitee/本地源获取，插件包只带代码。Seed 必须声明版本；升级要保留用户数据并兼容旧 Seed。
 6. **插件不按文件布局硬编码**：用 `contractVersion` + `pctx capabilities --json` 协商能力；未知/过新拒绝解析并提示升级。
@@ -166,7 +172,7 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 
 - 2026-12-21 · 文档：新增「发布授权规则」——日常改代码/文档不等于发布，不自行升版本号、打 tag、push 或创建 Release；等用户明确要求发布后再走发布流程（Seed DEVELOPMENT / AGENTS / MAINTAINING / README / skills / specs，插件 MAINTAINING 与 project prompt 同步）。
 - 2026-12-21 · 修复“确认后还要再审 + 两条沉淀线”：会话总结“全部入库”由写 candidate 改为 `remember` 后立即 `promote --by user` → **verified（verified_by=user）**，无需再到 AgentHub 页点“通过沉淀”；`agenthub_remember` / `agenthub_curate` 不再注册，旧逐轮 `installAutoCapture`/curator 不再安装；project prompt 禁止 Agent 自主写知识；会话总结是唯一自动写入链路，后台整理仅对账。插件 README/MAINTAINING、Seed specs 05/06、README、模板知识 README 同步。**未发布**（版本仍 0.7.1 / 0.6.1）。
-- 2026-12-24 · 设置 → 知识自动整理：标题行新增「立即触发一次整理」按钮——一次性按顺序处理所有有队列/提案的项目（调用 `reconcile-now`），不改 `reconcileIntervalHours`/定时设置；待整理 0 条时只提示无需整理、不调用模型；各项目行的「立即整理」保留；文案提示模型路由。插件 README/MAINTAINING、Seed specs/06、本文件同步。**未发布**（仍 0.7.1 / 0.6.1）。
+- 2026-12-24 · 修正“知识自动整理”语义（用户澄清：不是候选对账，而是对已入库 verified 知识的反思、知识库内校验、融合、主题总纲/索引沉淀）：新增 knowledge-review pass 与 `knowledge-review-status/now/set-schedule`、`KNOWLEDGE_REVIEW_SYSTEM`、`organize.jsonl`、`cache/knowledge-review-state.json`、`knowledgeReview*` 配置；Settings「知识自动整理」改显示 verified/总纲/待复核/上次时间/上次反思；「立即触发一次整理」与定时都走此 pass（reconcile 仍由会话确认/提案自动触发，不再占这个名称/定时）；Seed pctx 新增 `remember --status verified --needs-review [--review-note]` 与 feature `knowledge.review-pending-create`（AI 新建总纲 verified+needs_review；private 来源→private；confidence 不高于最低来源）。插件 README/MAINTAINING、Seed specs 02/05/06/README、模板知识 README、本文件同步。harness 增补 update/supersede/link/create index、private/low-confidence 继承、状态/日志/定时断言；pctx 回归 5 项通过。**未发布**（仍 0.7.1 / 0.6.1）。
 
 | 日期 | Seed | 插件 | 主要变化 |
 |---|---|---|---|

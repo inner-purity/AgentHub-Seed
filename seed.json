@@ -37,6 +37,7 @@
     "knowledge.link",
     "knowledge.conflict",
     "knowledge.review-pending",
+    "knowledge.review-pending-create",
     "knowledge.recall.shared",
     "knowledge.sharing",
     "knowledge.migrate"

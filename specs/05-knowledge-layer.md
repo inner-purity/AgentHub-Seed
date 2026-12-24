@@ -135,15 +135,27 @@ shares:
 - **谁负责**：DSH 插件在 prompt 中约束模型；`normalizeSummaryPoint` / `cleanReconcileFields` 再做确定性兜底（`compactAiTitle` 去项目前缀、去日期/来源括号、冒号前主句优先、48 字符硬上限；`normalizeAiTags` topics 小写去重≤3；triggers 去项目名、去与 topics 重复、去大小写/空格-连字符变体近重复、≤5）。`agenthub_remember` 工具在写库前应用同一组 helper。手动在 UI 新建/编辑时不强制截断，但建议遵守同一风格。
 - 这些约定是检索效率的一部分：条目越具体、标题越长、标签越杂，召回时越难命中同一主题；宁可将细节收进同一条经验正文。
 
-## 工作流程（v0.6：会话级总结 + 自动整理）
+## 工作流程（v0.6：会话级总结 + 入库对账 + 已入库知识整理）
 
 1. 会话进行到某一点：用户点击会话末尾的 **“总结本次会话”**（首次总结到当前全部轮次；之后点击只总结游标后的新增轮次，附带上次摘要作背景；“重新总结全部”忽略游标）。
 2. 插件用 DSH 的会话记录（`sessionQuery.readSession`）组装对话：**每轮保留 human 文本 + 该轮最后一条 assistant 文本**；长会话先分块压缩；用当前会话 provider/model 先归纳主题，再提炼主题级经验点（默认 1 条，硬上限 `sessionSummaryMaxPoints=3`；标题/triggers/topics 遵守上面的收敛约定；带 kind/正文/confidence/visibility/轮次区间）。
 3. 结果只在 host 内存作为**预览**存在（不写盘）；用户可勾选/编辑后点击“全部入库”——这就是用户的最终采纳。确认后每条 `remember --status candidate --topics --visibility --source session:<sid>#tA-tB --source auto:session-summary` 后**立即 `promote --by user`** → 写入 entries 为 verified（`verified_by=user`），不需要用户再到 AgentHub 页点“通过沉淀”，并更新会话游标。确认之前不写任何知识文件。
-4. 写入的已验证条目进入 `cache/reconcile-queue.json`，异步触发整理 Agent。整理时读取这些条目 + `recall --include-shared` 得到相关旧条目；模型输出关系与结构化 ops：`update` / `supersede` / `stale` / `link` / `conflict` / `propose`；一个条目可影响多条旧条目。整理只对账，不再做一次独立的会话总结或新建第二份知识。
+4. 写入的已验证条目进入 `cache/reconcile-queue.json`，异步触发**入库对账** Agent（不是设置页的「知识自动整理」）。它读取这些条目 + `recall --include-shared` 得到相关旧条目；模型输出关系与结构化 ops：`update` / `supersede` / `stale` / `link` / `conflict` / `propose`；一个条目可影响多条旧条目。入库对账只处理新条目/提案，不再做一次独立的会话总结或新建第二份知识。
 5. `update` 只能落在当前项目拥有的条目上；verified 被改时经 `--by ai` 保留历史、递增 revision、置 needs_review；候选被并入旧条目时 `supersede` 候选指向旧条目；冲突保留双方标 conflict；其他项目条目只能 `propose`。
 6. 每次整理写 `knowledge/stats/reconcile.jsonl`（触发候选、关系、ops、applied、errors、模型路由）。队列成功处理后才移除；模型失败保留队列；只有本次有进展才自动继续下一批，避免失败风暴。
-7. 触发：会话总结确认后异步（默认 6 秒）；Settings 的“立即整理”；用户配置的定时整理（6/12/24/168 小时，默认关闭；DSH 运行期间生效，下次启动补跑）；`/agenthub organize`。
+7. 入库对账触发：会话总结确认后异步（默认 6 秒）；跨项目提案到达属主项目后自动。它没有独立定时器。
+
+## 已入库知识整理（knowledge review；用户所说的“知识自动整理”）
+
+这是独立于 inbox/候选对账的另一条自动链路，作用对象是 `knowledge/entries/` 中 `status=verified` 的**已入库知识**（不含 candidate/stale/superseded）。
+
+1. **范围与选批**：只读本项目 verified 条目；按每条的 `reviewedAt` 最久未整理优先选取一批（`knowledgeReviewMaxChars` 默认 30000、`knowledgeReviewMaxEntries` 默认 30）；大库分批覆盖，剩余条目在下次整理继续。输入可能只是全库一批，prompt 只准引用本批 id。
+2. **反思**：模型通读条目，识别重复/近重复、同主题拆得过细、可互补合并、矛盾/过时、缺边界、可提炼的总纲主题；结果写入 `reflection` 字段。没有可改的 `ops: []`。
+3. **知识库内校验**：只依据条目正文、来源与彼此印证；不编造输入外的代码/测试/外部事实。无法裁决的矛盾用 `conflict` 保留双方；只有输入中有明确依据才 `update`/`stale`。本轮不读项目代码（代码级校验是后续扩展）。
+4. **融合**：同一主题的多个条目选 keep，`update` 综合正文（完整、自包含、保留可操作细节和边界、主题级粒度），其余 `supersede` → keep；可 `link` 相关条目；verified 的修改走 `pctx edit --by ai` → history、revision+1、needs_review；不删除条目、不改非 verified、不引用输入外 id。
+5. **主题总纲（索引）**：`create` 新建 `kind=index` 条目 —— 导读而不是新事实，只汇总输入中已有结论/边界/适用并列出关键明细 id；仅有 existing index 时用 update 更新，不重复新建；每轮最多 2 篇，sourceIds 必须为本项目 verified id。新建用 `pctx remember --status verified --needs-review --source auto:knowledge-organize --source from-entry:<id>`（feature `knowledge.review-pending-create`），所以它是 verified 但带 `needs_review`，等用户复核。private 来源强制总纲 private；confidence 不高于最低来源 confidence。
+6. **触发**：DSH 定时（`knowledgeReviewIntervalHours` 0/6/12/24/168，默认 0；30 分钟 tick + 启动到期补跑；`lastKnowledgeReviewAt`）、Settings「立即触发一次整理」（所有项目）/ 各项目「立即整理」、`/agenthub organize [project]`。每次运行记 `knowledge/stats/organize.jsonl`，状态 `cache/knowledge-review-state.json`（lastRunAt/lastReflection/lastStats/reviewedAt）。模型失败不写 reviewedAt；ops 错误记录但不丢弃。
+7. **与入库对账的区别**：入库对账（`reconcile.jsonl`，队列/提案）由会话确认/提案触发，是“新条目对账”；知识自动整理（`organize.jsonl`，全库 verified 分批）由用户显式定时/立即触发，是“已入库知识的反思、校验、融合、总纲沉淀”。不要再用“知识自动整理”指代前者。
 
 ## 自动化边界（v0.6）
 
@@ -162,5 +174,5 @@ shares:
 - 不存密钥、口令、令牌；从会话提取要先脱敏；敏感条目 `visibility: private`。
 - 环境噪声不学；未验证的推测只能是 `candidate` / `suspected-risk`，不得声称用户已验证。
 - 召回是辅助；与当前代码/可复现证据冲突时，以代码和证据为准，并通过整理/复核更新条目。
-- 不物理删除历史与审计（history、rejected.jsonl、reconcile.jsonl）；不绕过 `pctx edit --by ai` 直接改写 verified 条目。
+- 不物理删除历史与审计（history、rejected.jsonl、reconcile.jsonl、organize.jsonl）；不绕过 `pctx edit --by ai` 直接改写 verified 条目。
 - `origin`、`topics`、`visibility` 是共享与排序的基础，新条目必须写；旧条目迁移后再开启共享。

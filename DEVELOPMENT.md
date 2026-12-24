@@ -7,7 +7,7 @@
 
 **文档分工：** [README.md](README.md) 是 GitHub 公开介绍与使用；[MAINTAINING.md](MAINTAINING.md) 是 Hub 维护者的手动维护指南；本文件是 Agent / 开发者的完整设计、版本历史与维护规则。
 
-最后更新：2026-12-21 · 当前 Seed `0.7.1` · `contractVersion 2` · pctx `0.6.0` · 插件 `0.6.1`。
+最后更新：2026-12-24 · 当前 Seed `0.7.2` · `contractVersion 2` · pctx `0.6.1` · 插件 `0.6.2`。
 
 ---
 
@@ -170,10 +170,7 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 
 ### 未发布变更（待发布）
 
-- 2026-12-21 · 文档：新增「发布授权规则」——日常改代码/文档不等于发布，不自行升版本号、打 tag、push 或创建 Release；等用户明确要求发布后再走发布流程（Seed DEVELOPMENT / AGENTS / MAINTAINING / README / skills / specs，插件 MAINTAINING 与 project prompt 同步）。
-- 2026-12-21 · 修复“确认后还要再审 + 两条沉淀线”：会话总结“全部入库”由写 candidate 改为 `remember` 后立即 `promote --by user` → **verified（verified_by=user）**，无需再到 AgentHub 页点“通过沉淀”；`agenthub_remember` / `agenthub_curate` 不再注册，旧逐轮 `installAutoCapture`/curator 不再安装；project prompt 禁止 Agent 自主写知识；会话总结是唯一自动写入链路，后台整理仅对账。插件 README/MAINTAINING、Seed specs 05/06、README、模板知识 README 同步。**未发布**（版本仍 0.7.1 / 0.6.1）。
-- 2026-12-24 · 修正“知识自动整理”语义（用户澄清：不是候选对账，而是对已入库 verified 知识的反思、知识库内校验、融合、主题总纲/索引沉淀）：新增 knowledge-review pass 与 `knowledge-review-status/now/set-schedule`、`KNOWLEDGE_REVIEW_SYSTEM`、`organize.jsonl`、`cache/knowledge-review-state.json`、`knowledgeReview*` 配置；Settings「知识自动整理」改显示 verified/总纲/待复核/上次时间/上次反思；「立即触发一次整理」与定时都走此 pass（reconcile 仍由会话确认/提案自动触发，不再占这个名称/定时）；Seed pctx 新增 `remember --status verified --needs-review [--review-note]` 与 feature `knowledge.review-pending-create`（AI 新建总纲 verified+needs_review；private 来源→private；confidence 不高于最低来源）。插件 README/MAINTAINING、Seed specs 02/05/06/README、模板知识 README、本文件同步。harness 增补 update/supersede/link/create index、private/low-confidence 继承、状态/日志/定时断言；pctx 回归 5 项通过。**未发布**（仍 0.7.1 / 0.6.1）。
-- 2026-12-24 · 修复知识统计自相矛盾：`knowledgeCounts` 之前把 `entries/` 下所有 .md（含 stale/superseded）都算作 verified（E187 显示 22，审阅列表 19）。改为解析 frontmatter `status/kind/needs_review` 得到 verified/candidate/stale/superseded/indexes/needsReview；`inspectKnowledgeEntryCounts` 同口径；知识页顶部改显示“已验证 / 待审候选 / 主题总纲 / 待复核”，概览卡第三项改为“主题总纲”。真实库校验：e187 verified=19（=review 列表 19）、e127=10、e184=0，匹配。**未发布**（仍 0.7.1 / 0.6.1）。
+- 暂无。
 
 | 日期 | Seed | 插件 | 主要变化 |
 |---|---|---|---|
@@ -200,6 +197,7 @@ AgentHub 是一个**文件优先、项目无关、IDE 无关**的本地项目上
 | 2026-12-18 | 0.6.4 | 0.5.9 | 许可与插件入口文案：两仓库统一采用 MIT License，新增根 `LICENSE`（package.json/seed.json 声明 license 字段）；Seed README 增加 License badge 与 MIT section，MAINTAINING 补 License；插件 README 开头改为“AgentHub 在 DeepSeek Harness 里的插件”并先引流到 AgentHub 再展开介绍，去掉文件先行表述；插件包把 LICENSE 纳入发布文件 |
 | 2026-12-21 | 0.7.0 | 0.6.0 | 会话级知识沉淀与自动整理：会话末尾按钮总结到当前（游标增量/全量、长会话压缩、可编辑预览、一键入库 candidate、证据锚点）；自动整理 Agent 对账（update/supersede/stale/link/conflict/propose，verified 修订保留 history 并标 needs_review，journal）；Hub 级 sharing.yaml 共享关系（对称、不可传递，origin/topics/visibility，本项目优先，跨项目只读+提案）；pctx 0.6.0（remember/edit 新字段、历史归档、supersede/link/review/sharing/migrate-knowledge、recall --include-shared）；旧条目迁移 + 插件 Settings 新 UI |
 | 2026-12-21 | 0.7.1 | 0.6.1 | 知识粒度与标题/标签收敛：会话总结改为“先归纳主题、默认同一主题合并为 1 条、默认上限 3”，标题 ≤40 字符、去项目前缀/日期/来源括号，triggers 2-5 个短词、topics 1-3 个高层标签且互不重复；`compactAiTitle` / `normalizeAiTags` 兜底并同步用于 `agenthub_remember`、自动整理 update/propose 与 project prompt；文档与默认配置同步 |
+| 2026-12-24 | 0.7.2 | 0.6.2 | 发布：新增「发布授权」规则（平时改动不升版本、不发版）；会话总结“全部入库”直接 verified（verified_by=user），不再写 candidate/二次通过；退役 agenthub_remember/agenthub_curate 与旧逐轮自动沉淀（单线沉淀）；「知识自动整理」重定义为对已入库 verified 知识的反思/知识库内校验/融合/主题总纲(kind=index)，新增 knowledge-review 路由/配置/状态/日志与定时，入库对账 reconcile 保留为自动新条目对账；修复 verified 计数按 status 统计（stale/superseded 不计入，E187 19≠22）；pctx 0.6.1：remember --needs-review 与 knowledge.review-pending-create。验证：pctx 5 项、harness 全绿（含 knowledge review 与计数一致性）。 |
 
 > 之后每次对外发布 Seed 必须更新 `seed.json` 的 `seedVersion` 并在 Release/Tag 说明中列出变更，同时在本表追加一行。
 

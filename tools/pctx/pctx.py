@@ -41,7 +41,7 @@ KNOWLEDGE_STATUSES = ("candidate", "verified", "stale", "superseded")
 KNOWLEDGE_VISIBILITIES = ("shared", "private")
 REQUIRED = ("schemaVersion", "id", "name", "status", "root", "docs")
 SEARCH_EXT = {".md", ".markdown", ".txt", ".yaml", ".yml", ".json"}
-PCTX_VERSION = "0.6.0"
+PCTX_VERSION = "0.6.1"
 SEED_CONTRACT_VERSION = 2
 KNOWLEDGE_FEATURES = [
     "knowledge.meta.origin",
